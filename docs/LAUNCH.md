@@ -3,43 +3,37 @@
 Everything here needs an account, a payment or a decision only the owner can
 make. In order. ✋ = nothing works for real users until it is done.
 
-## 1. Put the new version live ✋
+## 1. Connect the live site to the new database ✋
 
-The order matters: the new code works with the old database, but the old code
-does not work with the new database.
+Done on 2026-12-31: a new Supabase project (`tnrtegvwcbdrqeawzdvl`, Frankfurt,
+free) with migrations 0001 → 0022, guest sign-in, account linking, the return
+addresses and the address for reminders.
 
-1. ~~Merge the branch into `main`~~ Done 2026-12-31, live on Vercel.
-   **Now wake the database:** it did not answer that day. Supabase → RepUp
-   project; if it says *paused*, press Restore and wait until it is green.
-   If it can't be restored, stop and ask: it needs a new project.
-2. Supabase → RepUp project (Frankfurt) → **SQL Editor**. Paste and run, one
-   at a time, in this order: `supabase/migrations/0018_security_hardening.sql`,
-   `0019_coach.sql`, `0020_nudge_scheduler.sql`, `0021_experience.sql`. Each
-   can be run twice safely.
-3. Supabase → Authentication → Sign In / Providers: turn on **Allow anonymous
-   sign-ins** and **Allow manual linking**. This is what lets people start
-   without an account and keep everything when they make one.
-4. Supabase → Authentication → URL Configuration → Redirect URLs: add
-   `com.repup.app://auth/callback` (sign-in inside the apps).
+**Left, because it moves secret keys:** on the PC, run
+`node scripts/connect-live.mjs` in this repository (after `npm ci`) and approve
+the Vercel sign-in. It reads the keys from the signed-in Supabase tool, makes
+the reminder (VAPID) keys, stores all seven values in the Vercel project `repup`
+and redeploys. It shows no keys. `--dry` only checks, and changes nothing.
 
-Until step 2 the holes it closes are open: anyone signed in can add themselves
-as a friend, give themselves badges and streaks, or list every user.
+Return addresses in Supabase → Authentication → URL Configuration: the live
+address + `/auth/callback`, `com.repup.app://auth/callback`, and
+`com.repup.app://auth/callback?next=*` (the apps return with `?next=`; without
+it sign-in inside the app fails).
 
-## 2. Turn on reminders
+Optional: save the database password as the GitHub secret `SUPABASE_DB_PASSWORD`.
+Nothing uses it today.
 
-Vercel → Project → Settings → Environment Variables, then redeploy:
+## 2. Google sign-in
 
-| Name | Value |
-| --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | the live address, `https://…`, no slash at the end |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | run `npx web-push generate-vapid-keys` once; keep the private one private |
-| `VAPID_SUBJECT` | `mailto:` + your contact address |
+The new return address is saved in Google Cloud (project RepUp, client RepUp).
+Left, because it is a secret:
 
-Then once in the Supabase SQL Editor, with the live address:
-`select vault.create_secret('https://YOUR-DOMAIN', 'repup_app_url');`
-
-The iPhone and Android apps schedule their own reminders and need none of this;
-it is for people who use the website.
+1. Google Cloud → Google Auth Platform → Clients → RepUp → **Add secret**, copy it.
+2. Supabase → Authentication → Sign In / Providers → Google: switch it on, paste
+   the client ID and the secret, Save.
+3. Google Auth Platform → Audience says **Testing**: only the listed test users
+   can sign in. To open it to everyone, complete the Branding page, then press
+   **Publish app**.
 
 ## 3. Legal
 
@@ -113,7 +107,10 @@ Vercel; the download buttons appear by themselves.
 
 ## 6. Before many people arrive
 
-- Google sign-in: publish the consent screen in Google Cloud.
+- Google sign-in: publish it (step 2.3).
+- The alarm: watch the repository on GitHub (Watch → Custom → Issues) to get an
+  e-mail. GitHub stops the hourly and daily runs after 60 days without a commit;
+  the Actions page then shows a button to turn them on again.
 - Supabase → Authentication → Attack Protection: a CAPTCHA for anonymous
   sign-ins needs a small code change first; ask for it if fake guests show up.
 - Supabase plan: the free one pauses unused projects and has no backups.

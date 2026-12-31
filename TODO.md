@@ -2,8 +2,10 @@
 
 ## Now (2026-12-31)
 
-- [ ] ✋ **Owner: wake the Supabase project, then run 0018 → 0021**
-      (docs/LAUNCH.md step 1). The live site has no data until then.
+- [ ] ✋ **Owner: run `node scripts/connect-live.mjs`** (docs/LAUNCH.md step 1).
+      The live site has no data until then.
+- [ ] ✋ Owner: Google secret into Supabase (docs/LAUNCH.md step 2)
+- [ ] Then: live guest test, `npm run test:live`, alarm issue closes itself
 - [ ] After step 1: walk through the live site signed in with Google: guest →
       Google keeps the history, and a friend's workout appears live
 - [ ] First install on a real iPhone and Android phone: sign-in return,
@@ -11,6 +13,13 @@
 - [ ] A trainer reviews exercise texts (Hebrew!) and 3D mistakes
 - [ ] First TestFlight upload once the Apple keys are in GitHub
 - [ ] After launch, experimental: camera form check on the phone (FD §14.7)
+
+## Done (2026-12-31) — database, checks
+
+- [x] New Supabase project with all migrations and sign-in settings
+- [x] Hebrew font on every surface, new store pictures
+- [x] Health check, hourly and daily runs, error log, alarm issue
+- [x] Security review and fixes
 
 ## Done (2026-12-31) — real app, every level
 

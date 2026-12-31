@@ -319,3 +319,24 @@ push (`ci.yml`), and compiles both apps when they change (`mobile.yml`).
 throwaway local Supabase (`qa/stack.sh`), with an accessibility scan per screen;
 `tests/e2e/friends.mjs` does the same for two friends, and `tests/e2e/app.mjs`
 trains a whole workout in the bundled app without reception and syncs it.
+
+**Watching the live site.** `/api/health` says whether settings, library,
+server key and guest sign-in work, and which version runs; no private details.
+`npm run test:live` (`tests/live/smoke.mjs`) is read-only. `live.yml` runs it
+hourly and after every production deploy; `daily.yml` runs everything else each
+night, each part once more if it fails. `scripts/alarm.mjs` keeps one GitHub
+issue (label `alarm`) open while something is broken and closes it after. The
+repo is public: the issue only names the failed checks. To rehearse: Actions →
+*Live site* → Run workflow → `break`, then `repair`.
+
+**Error log.** `logError(area, error)` writes to `error_log` (0022) through the
+service key. `src/lib/scrub.ts` removes personal data first; members cannot read
+or write it. 300 rows a day at most, deleted after 30 days. Read it in the
+Supabase Table Editor. Use `logError` instead of `console.error` on the server.
+
+**Write limits.** Members can reach the database API directly, so 0022 also
+caps how many rows one person may add per day, per table (`cap_writes`).
+
+**Database.** Project ref `tnrtegvwcbdrqeawzdvl`, Frankfurt. Migrations are not
+applied by GitHub: `supabase link`, then `supabase db push --dry-run`, then
+`supabase db push`. Sign-in by e-mail and password is off; nothing uses it.

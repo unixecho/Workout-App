@@ -69,8 +69,11 @@ background:
 ## 2. Typography
 
 **Stack:** `-apple-system, "SF Pro Text", "SF Pro Display", system-ui, sans-serif`
-with `-webkit-font-smoothing: antialiased`. No web fonts — the system font IS
-the brand, exactly like a native app.
+with `-webkit-font-smoothing: antialiased`. Latin text uses the system font,
+exactly like a native app. **Hebrew letters use Heebo** (`src/app/fonts`, 11 KB,
+Hebrew `unicode-range` only), first in the stack, also on the share card and
+the store pictures. Never use negative letter-spacing on Hebrew: `globals.css`
+resets it for everything in RTL, so the values below are for English.
 
 | Role | Size | Weight | Notes |
 | --- | --- | --- | --- |

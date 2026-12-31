@@ -5,7 +5,31 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ---
 
-## 2026-12-31 (latest) — Moving to a new database; checks planned, not built
+## 2026-12-31 (latest) — New database, checks and alarm built
+
+**TL;DR**: new Supabase project `tnrtegvwcbdrqeawzdvl` (Frankfurt) is ready with
+0001 → 0022. **The live site is not connected to it yet:** the owner runs
+`node scripts/connect-live.mjs` once (docs/LAUNCH.md step 1), because it moves
+secret keys. Until then the site has no data and the alarm issue stays open.
+
+- **Next**: after that, start as a guest on the live site, get a plan, do a
+  workout, delete that person; run `npm run test:live`. Google sign-in needs its
+  secret (LAUNCH step 2) and is in "Testing" mode.
+- **Built**: Heebo for Hebrew everywhere, new store pictures, `/api/health`,
+  hourly and daily runs, alarm issue, error log (docs/TD.md, end).
+- **Security review, fixed**: no limit on rows a member could add through the
+  database API; usernames could be tried without limit; sign-in return address
+  for the apps; e-mail sign-up was open though unused; the library hid errors.
+- **Advisor**: 28 warnings are intended (guests; five functions that only answer
+  for the caller).
+- **Not tested**: the live site with its database, Google sign-in, web push, a
+  real phone, the TestFlight upload.
+- **Gotcha**: Supabase CLI calls hang when run in parallel. The owner's main
+  checkout holds old uncommitted work; leave it alone.
+
+---
+
+## 2026-12-31 — Moving to a new database; checks planned, not built
 
 **TL;DR**: the old Supabase project is probably deleted. The owner wants a new
 one, in the EU, in another Supabase account, set up through their Chrome.
