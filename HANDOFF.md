@@ -5,11 +5,35 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ---
 
-## 2026-12-31 (latest) — The revamp: RepUp becomes a personal trainer
+## 2026-12-31 (latest) — A real phone app, and plans for every level
+
+**TL;DR**: same branch `claude/determined-noether-8r5ivx`, not merged, nothing
+live. Owner's goal now: the app on their own phone (docs/LAUNCH.md steps 1, 4).
+
+- **Apps** carry their own screens and train offline (docs/TD.md, last section).
+  They need `/api/app` on the live site, so merge and migrations come first.
+- **Levels**: new / returning / regular and 1–7 days a week shape the plan (0021).
+- **Store files**: pictures and texts in `store/`, iPhone upload to TestFlight
+  from GitHub without a Mac.
+- **Fixed on the way**: Plan showed last week's workouts as done this week;
+  three or more fuel items stretched Today wider than the phone.
+
+**Tested**: website and bundled app in English and Hebrew against a local
+Supabase, a whole workout offline with a restart in the middle, then the sync.
+GitHub compiles both apps. **Not tested**: a real phone, the TestFlight upload,
+real Google or Apple sign-in in the app, push delivery.
+
+**Gotchas**: Chrome blocks https://localhost → 127.0.0.1 unless the flag in
+`tests/e2e/app.mjs` is set. Hidden labels (`.sr-only`) inside something that
+scrolls need `position: relative` on the scroller.
+
+---
+
+## 2026-12-31 — The revamp: RepUp becomes a personal trainer
 
 **TL;DR**: on branch `claude/determined-noether-8r5ivx`, not merged. Nothing is
 live yet: the owner starts at docs/LAUNCH.md step 1 (**code first, then
-migrations 0018 → 0019 → 0020**).
+migrations 0018 → 0019 → 0020 → 0021**).
 
 - **Security**: the old rules let any signed-in user befriend anyone, forge
   streaks and badges, accept their own requests and list all users. Fixed in

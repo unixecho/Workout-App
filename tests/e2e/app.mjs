@@ -137,6 +137,22 @@ async function run(browser, lang) {
   assert.equal(file.fuel_logs.length, 1, "one drink");
   assert.equal(file.profiles[0].experience, "new");
 
+  // A second week on the same plan, and a full shelf of supplements.
+  const db = async (path, method, body) => { const r = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${path}`, { method, headers: { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" }, body: JSON.stringify(body) }); assert.ok(r.ok, `${path}: ${r.status}`); };
+  const user = await page.evaluate(() => JSON.parse(localStorage.getItem("CapacitorStorage.repup-session")).user.id);
+  const lastWeek = (iso) => new Date(Date.parse(iso) - 7 * 86_400_000).toISOString();
+  await page.goto("https://localhost/plan");
+  await page.locator(".gl-pill--ok").first().waitFor();
+  await db(`workout_logs?user_id=eq.${user}`, "PATCH", { started_at: lastWeek(file.workouts[0].started_at), completed_at: lastWeek(file.workouts[0].completed_at) });
+  await db("fuel_items", "POST", [{ user_id: user, kind: "creatine", unit: "g", daily_target: 5, step: 5, remind_hours: [9], sort: 2 }, { user_id: user, kind: "whey", unit: "scoop", daily_target: 2, step: 1, remind_hours: [18], sort: 3 }]);
+  await page.reload();
+  await page.locator(".gl-pill--ok").first().waitFor({ state: "detached" }); // done last week is not done this week
+  await page.goto("https://localhost/today");
+  await page.locator(".fuel-quick").nth(3).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, "four fuel items keep the page as wide as the phone");
+  await look("today-full");
+  await page.goto("https://localhost/profile");
+
   await button(w.del).click();
   await button(w.forever, false).last().click();
   await page.waitForURL("**/onboarding");

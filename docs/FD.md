@@ -573,8 +573,14 @@ account keeps all history. Guests have no friends or feed. Guests unused for
 No equipment · park · basic · full gym, plus which gear a home gym has
 (dumbbells, barbell, bench, pull-up bar, kettlebell, bands, cable). A plan
 never contains an exercise the place, the gear or a stated limitation rules
-out. Every session has four main exercises; thin days fill up from neighbouring
-muscles.
+out. Thin days fill up from neighbouring muscles.
+
+**For every level.** Set-up asks: new to training, coming back, or training
+regularly; and how many days, one to seven. One or two days a week get whole-body
+workouts, three and more get split days. New and returning people get gentler
+weeks, fewer sets and no advanced moves. The coach offers the next level after
+12 (new) or 6 (returning) workouts, starts lighter after three weeks off, and
+only calls a workout missed when the gap is longer than the person's own rhythm.
 
 ### 14.3 It learns
 By rules, no AI (locked v1 decision). For every exercise the coach looks at the
@@ -598,11 +604,21 @@ Every exercise is a 3D figure the person can turn, with **Right** and **Common
 mistake** side by side: the mistake is performed, the body part marked and the
 fix written out.
 
-### 14.7 Later: form check by video (not built)
-Film a set; get told which of the listed mistakes happened. Everything it needs
+### 14.7 Later, experimental: form check by camera (not built)
+Owner's decision 2026-12-31: experimental, after launch. The phone stands with
+the camera on, and the coach corrects during the set. Realistic: back angle,
+depth, knees, elbows, half reps. Not promised: how the hands are turned on the
+bar, which a phone camera does not see reliably. Everything it needs
 from today exists: the same named mistakes per exercise and the ideal joint
 angles in `src/lib/figure3d`. Preferred: pose detection on the phone, so video
-never leaves it. Needs a decision on cost and privacy first.
+never leaves it. 
+
+### 14.8 A real app, and a website
+The iPhone and Android apps have their own screens and work without reception:
+the coming week, every exercise and the whole workout are on the phone. Sets,
+finished workouts and fuel done offline are sent later; streak and badges
+follow then. Everything else needs reception and says so. The website offers the
+same for people who don't want an app, with push messages instead of reminders.
 
 ---
 

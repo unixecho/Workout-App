@@ -11,7 +11,8 @@ with friends. No account needed to start.
 
 ## Stack
 
-- **Next.js** (React) deployed on **Vercel**; **Capacitor** shells in `ios/`, `android/`
+- **Next.js** (React) deployed on **Vercel**; **Capacitor** apps in
+  `ios/`, `android/` with their own bundled screens (`mobile/app`, `npm run app`)
 - **Supabase**: Postgres, Auth, Row Level Security, Realtime
 
 ## v1 scope — locked decisions
@@ -20,7 +21,9 @@ with friends. No account needed to start.
 - **Plan generation is RULE-BASED in v1**: deterministic templates, no AI/LLM
   calls at runtime. AI-generated plans via the Anthropic API are **v2**.
 - **Guests in v1**: people start without an account and link one later.
-- **Video form check is later**; the 3D mistakes are ready for it (FD §14.7).
+- **The apps are real apps** (own screens, offline workouts), never a window
+  onto the website; the website stays for people who don't want an app.
+- **Video form check is later, experimental**; the 3D mistakes are ready for it (FD §14.7).
 - **No payments / monetization in v1** — fully free.
 
 Do not re-open these without the product owner explicitly asking.

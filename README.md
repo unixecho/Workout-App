@@ -16,6 +16,8 @@ npm run dev
 
 Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:security`, `npm run test:e2e`.
 
+Phone apps: `npm run app && npx cap sync` (Node 24), then open `ios/` or `android/`. GitHub builds both.
+
 ## How this repo operates
 
 The product owner is **non-technical**. This README and [CLAUDE.md](CLAUDE.md) are the source of truth for how the AI assistant (Claude Code) operates on this repo: it acts as the senior engineer and design authority, makes technical decisions autonomously, and only surfaces questions that are genuinely product/scope/cost decisions.
@@ -28,6 +30,7 @@ Key documents:
 | [docs/FD.md](docs/FD.md) | Functional design — screens, flows, states (living doc) |
 | [docs/TD.md](docs/TD.md) | Technical design — schema, auth, APIs |
 | [docs/LAUNCH.md](docs/LAUNCH.md) | What the owner does to go live and into the stores |
+| [store/LISTING.md](store/LISTING.md) | Store texts, forms and pictures |
 | [STYLE.md](STYLE.md) | Design system extracted from the reference prototype |
 | [TODO.md](TODO.md) | Current work queue |
 | [HANDOFF.md](HANDOFF.md) | Session-to-session context handoff |

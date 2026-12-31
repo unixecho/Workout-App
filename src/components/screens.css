@@ -61,7 +61,8 @@
 .wk[data-state="today"] { color: var(--blue-ink); font-weight: 800; }
 
 /* ── fuel ── */
-.fuel-strip { display: flex; gap: 10px; overflow-x: auto; margin-inline: -16px; padding: 2px 16px; scroll-snap-type: x proximity; }
+/* relative: a hidden label inside must scroll with it, or it widens the page */
+.fuel-strip { position: relative; display: flex; gap: 10px; overflow-x: auto; margin-inline: -16px; padding: 2px 16px; scroll-snap-type: x proximity; }
 .fuel-quick { flex: 1 0 150px; scroll-snap-align: start; display: grid; gap: 9px; padding: 13px 14px; border-radius: 20px; text-align: start; background: var(--card); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.15); transition: transform 0.14s var(--ease-structural); }
 .fuel-quick:active { transform: scale(0.965); }
 .fuel-bar { height: 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }

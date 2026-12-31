@@ -8,7 +8,14 @@
 - [ ] First install on a real iPhone and Android phone: sign-in return,
       reminders, back button, notch spacing
 - [ ] A trainer reviews exercise texts (Hebrew!) and 3D mistakes
-- [ ] Video form check: decide cost and privacy (FD §14.7)
+- [ ] First TestFlight upload once the Apple keys are in GitHub
+- [ ] After launch, experimental: camera form check on the phone (FD §14.7)
+
+## Done (2026-12-31) — real app, every level
+
+- [x] Bundled iPhone and Android app with offline workouts and sync
+- [x] Plans by experience and days per week
+- [x] Store pictures and texts (EN+HE), TestFlight job
 
 ## Done (2026-12-31) — the revamp
 

@@ -290,9 +290,26 @@ hand/foot targets for all exercises.
 **Languages.** Exercise names and texts in Hebrew: `src/lib/i18n/exercises.he.ts`,
 applied on the server; the database stays English.
 
-**Apps.** Capacitor shells in `ios/` and `android/` that load the live site
-(`capacitor.config.ts`). Native parts sit behind `src/lib/native.ts`. A web
-deploy updates the apps; a store release is needed only for native changes.
+**Apps.** The same React screens, bundled by Vite (`npm run app`: `mobile/app` →
+`mobile/www`) into Capacitor projects in `ios/` and `android/`. A page is
+`<Screen {...await loadX()} />`; the loaders in `src/lib/server/screens` also
+answer `/api/app/screen`, so website and app cannot drift apart. The Vite build
+turns every `"use server"` file into calls to `/api/app/action`.
+- `/api/app`: signed in by the `Authorization` token only, cookies are ignored,
+  so there is no cross-site risk. Only actions listed in `app-actions.ts` exist
+  (a test compares it with the code). Same guards, validation and limits.
+- Offline (`mobile/app/store.ts`, `queue.ts`, `actions.ts`): last screens in
+  localStorage, the coming week fetched ahead, an ordered queue in Preferences.
+  Queued workouts and drinks carry ids and times made on the phone, so sending
+  twice counts once; the server accepts times up to 7 days back.
+- **Still server only:** streaks, badges, records and the feed. A late workout
+  is credited when it arrives. How honestly a set was done is the person's own
+  word, online or offline.
+- Keep `/api/app` compatible with older app versions: phones update late.
+- A new screen needs a line in the route's screen list and in `App.tsx`.
+
+Native parts sit behind `src/lib/native.ts`. A store release is needed for
+screen changes; server changes reach phones at once.
 Sign-in runs in the system browser and returns to `com.repup.app://auth/callback`.
 Icons: `scripts/icons.mjs`.
 
@@ -300,4 +317,5 @@ Icons: `scripts/icons.mjs`.
 push (`ci.yml`), and compiles both apps when they change (`mobile.yml`).
 `tests/e2e/run.mjs` walks a new person's first day in both languages against a
 throwaway local Supabase (`qa/stack.sh`), with an accessibility scan per screen;
-`tests/e2e/friends.mjs` does the same for two friends.
+`tests/e2e/friends.mjs` does the same for two friends, and `tests/e2e/app.mjs`
+trains a whole workout in the bundled app without reception and syncs it.

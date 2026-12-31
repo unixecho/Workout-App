@@ -10,8 +10,9 @@ does not work with the new database.
 
 1. Merge the branch into `main` and wait for Vercel to show **Ready**.
 2. Supabase → RepUp project (Frankfurt) → **SQL Editor**. Paste and run, one
-   at a time: `supabase/migrations/0018_security_hardening.sql`,
-   `0019_coach.sql`, `0020_nudge_scheduler.sql`. Each can be run twice safely.
+   at a time, in this order: `supabase/migrations/0018_security_hardening.sql`,
+   `0019_coach.sql`, `0020_nudge_scheduler.sql`, `0021_experience.sql`. Each
+   can be run twice safely.
 3. Supabase → Authentication → Sign In / Providers: turn on **Allow anonymous
    sign-ins** and **Allow manual linking**. This is what lets people start
    without an account and keep everything when they make one.
@@ -44,48 +45,70 @@ it is for people who use the website.
   Until then the pages say "draft" and stay out of search engines.
 - Decide the minimum age (13 now; some EU countries want 16 without a parent).
 
-## 4. Stores
+## 4. On your own phone
 
-**Decide before the first upload; they can never change after it:** the app id
-`com.repup.app`. The name "RepUp" must also be free in both stores.
+The apps have their own screens inside, and get their data from the live site.
+So **step 1 comes first**; before it the app only says "No connection".
 
-Accounts: Apple Developer Program (yearly fee) and Google Play Console (one
-fee). New personal Google accounts must run a closed test with real testers
-before going public; check the current rule in the Play Console.
+**Android, free, a few minutes:** on the phone, signed in to GitHub, open the
+repository → Actions → *Mobile apps* → the newest green run → download
+`RepUp-android-test`, unzip, open the `.apk`, allow the install. A later test
+app installs over it; if Android refuses, remove the old one first.
 
-**Apple requires** Sign in with Apple next to Google. In the Apple Developer
-site create a Services ID and key, enter them in Supabase → Providers → Apple,
-then set `NEXT_PUBLIC_APPLE_SIGN_IN=1` in Vercel.
+**iPhone, needs the Apple Developer Program (yearly fee), no Mac:**
+1. Join at developer.apple.com.
+2. App Store Connect → Apps → **+** → New App: iOS, name, bundle id
+   `com.repup.app` (register it first under developer.apple.com → Identifiers
+   if it is not in the list), SKU `repup`.
+3. App Store Connect → Users and Access → Integrations → App Store Connect API
+   → create a key with the **Admin** role. It downloads once; keep it safe.
+4. GitHub → repository → Settings → Secrets and variables → Actions → add:
 
-**Own domain:** set it in Vercel, then in GitHub → Settings → Variables add
-`CAP_SERVER_URL` with it, so the apps open it. Do this before the first upload.
+| Secret | Value |
+| --- | --- |
+| `APPSTORE_KEY_BASE64` | the `.p8` file as base64 (`base64 -i AuthKey_….p8`) |
+| `APPSTORE_KEY_ID` | the key's ID |
+| `APPSTORE_ISSUER_ID` | the Issuer ID above the list of keys |
+| `APPLE_TEAM_ID` | developer.apple.com → Membership |
 
-**Android:** GitHub → Actions → *Mobile apps* → latest run → download
-`RepUp-android-test` and open it on an Android phone. For the store, create a
-signing key, back it up somewhere safe, and add the GitHub secrets
+5. GitHub → Actions → *Mobile apps* → Run workflow on `main`. Then App Store
+   Connect → TestFlight → add yourself as an internal tester and install with
+   the TestFlight app. This upload has never run yet: the first time may need
+   a fix.
+
+Never paste these keys in a chat or in the code.
+
+## 5. In the stores
+
+Texts, answers to the forms and the reviewer's note: [store/LISTING.md](../store/LISTING.md).
+Pictures: `store/`. The app id `com.repup.app` is decided and can never change
+after the first upload. The name "RepUp" must be free in both stores.
+
+**Google:** Play Console account (one fee). New personal accounts must run a
+closed test with real testers first; the Play Console shows the current rule.
+Create a signing key, back it up somewhere safe, and add the GitHub secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`. A run on `main` then makes `RepUp-play-store`.
+`ANDROID_KEY_PASSWORD`. A run on `main` then makes `RepUp-play-store`: upload it.
 
-**iPhone:** needs a Mac with Xcode, or a build service. On a Mac:
-(Node 24 or newer) `npm ci && npx cap sync ios && npx cap open ios`, choose your team, Product → Archive.
+**Apple** wants Sign in with Apple next to Google. In the developer site create
+a Services ID and key, enter them in Supabase → Providers → Apple, then set
+`NEXT_PUBLIC_APPLE_SIGN_IN=1` in Vercel. The app picks it up by itself. Do this
+before sending the app for review; testing on your own phone works without it.
 
-**Store forms:**
-- Privacy page `/legal/privacy`; account deletion page `/legal/delete-account`.
-- Data collected: name, email, user id, body measurements, workouts and
-  nutrition logs. Linked to the person, for the app to work. No tracking, no ads.
-- Category Health & Fitness. Not a medical device.
-- Review note: "No account needed: tap Start free. Delete everything from
-  Profile → Delete my data."
+**Will Apple accept it?** Nobody can promise that. The usual reason to refuse
+an app like this is "it is only a website" (guideline 4.2). This one has its own
+screens, trains without reception, and has reminders, haptics and sharing.
 
-**Risk to know about:** both apps show the live site inside a native shell.
-Apple sometimes rejects apps that are only a website (guideline 4.2). What
-makes this one more: local reminders, haptics, native sharing, the offline
-screen, native sign-in. If it is rejected, those are the answer.
+**New versions:** a change to a screen reaches phones with the next store
+version; a change on the server at once. Raise the version in
+`android/app/build.gradle` (`versionName`) and in the Xcode project
+(`MARKETING_VERSION`). **Own domain:** set it in Vercel and as the GitHub
+variable `APP_API_URL`, and keep the old address working for older apps.
 
 Afterwards set `NEXT_PUBLIC_APP_STORE_URL` and `NEXT_PUBLIC_PLAY_STORE_URL` in
 Vercel; the download buttons appear by themselves.
 
-## 5. Before many people arrive
+## 6. Before many people arrive
 
 - Google sign-in: publish the consent screen in Google Cloud.
 - Supabase → Authentication → Attack Protection: a CAPTCHA for anonymous
