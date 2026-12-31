@@ -152,14 +152,20 @@ export function selectSessionExercises(
   const mains = usable
     .filter((ex) => !ex.muscle_groups.includes("Mobility"))
     .map((ex) => ({ ex, score: ex.muscle_groups.filter((m) => focusMuscles.includes(m)).length }))
-    .filter((s) => s.score > 0)
     .map((s) => ({ ...s, rank: s.score + Math.max(-1.5, Math.min(1.5, (taste.get(s.ex.id) ?? 0) * 0.5)) }))
     .sort((a, b) => b.rank - a.rank || b.ex.difficulty - a.ex.difficulty);
+  const onFocus = mains.filter((s) => s.score > 0);
+  // With no equipment only one exercise trains the shoulders, and one exercise
+  // is not a workout: fill up from the same half of the body, then the core.
+  const region = [UPPER_MUSCLES, LOWER_MUSCLES].filter((group) => group.some((m) => focusMuscles.includes(m))).flat();
+  const near = (ex: ExerciseRow) => (region.includes(ex.muscle_groups[0]) ? 2 : ex.muscle_groups.includes("Core") ? 1 : 0);
+  const fillers = mains.filter((s) => s.score === 0).sort((a, b) => near(b.ex) - near(a.ex) || b.rank - a.rank);
 
   const seenPrimary = new Set<string>();
   let added = 0;
-  for (const { ex } of mains) {
+  for (const { ex } of onFocus) {
     if (added >= 4) break;
+    if (out.some((o) => o.exercise_id === ex.id)) continue; // already the warm-up
     const primary = ex.muscle_groups[0];
     // First pass prefers variety across primary muscles; duplicates get a
     // second chance below if the session is still short.
@@ -169,7 +175,7 @@ export function selectSessionExercises(
     added++;
   }
   if (added < 4) {
-    for (const { ex } of mains) {
+    for (const { ex } of [...onFocus, ...fillers]) {
       if (added >= 4) break;
       if (out.some((o) => o.exercise_id === ex.id)) continue;
       push(ex);

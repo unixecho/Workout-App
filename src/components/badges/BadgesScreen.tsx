@@ -39,9 +39,10 @@ export function BadgesScreen({ tiles, earnedCount, totalCount }: { tiles: BadgeT
               <h2 className="gl-label" style={{ margin: "0 0 14px" }}>{t.badges.sections[section] ?? section}</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "16px 8px" }}>
                 {inSection.map((b) => (
-                  <button key={b.key} type="button" onClick={() => setOpen(b)} aria-label={`${b.name}. ${b.earnedAt ? t.badges.earnedOn(b.earnedAt) : t.badges.notYet}`} style={{ display: "grid", justifyItems: "center", alignContent: "start", gap: 8 }}>
+                  <button key={b.key} type="button" onClick={() => setOpen(b)} style={{ display: "grid", justifyItems: "center", alignContent: "start", gap: 8 }}>
                     <Medal badge={b} size={64} />
                     <span style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25, textAlign: "center", color: b.earnedAt ? "var(--ink)" : "var(--ink-dim)" }}>{b.name}</span>
+                    {!b.earnedAt && <span className="sr-only">{t.badges.notYet}</span>}
                     {b.earnedAt ? <span className="gl-note" style={{ fontSize: 12 }}>{b.earnedAt}</span> : b.progress && <span className="bar" style={{ width: "76%", height: 5 }}><span style={{ transform: `scaleX(${Math.min(1, b.progress.current / b.progress.target)})` }} /></span>}
                   </button>
                 ))}

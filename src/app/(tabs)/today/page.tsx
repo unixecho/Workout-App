@@ -32,7 +32,9 @@ export default async function TodayPage() {
   ]);
 
   const state = log?.status === "complete" ? "done" : log ? "open" : "todo";
-  const context = coachContext({ profile, prefs, streak, days: plan?.days ?? [], todayState: state, lastWorkout: last?.[0] ? localNow(now.tz, new Date(last[0].started_at)).date : null, fuel }, locale, now);
+  // A later session that is already done is not "next".
+  const ahead = (plan?.days ?? []).map((d) => (d.day_of_week > now.weekday && weekLogs?.some((l) => l.plan_day_id === d.id && l.status === "complete") ? { ...d, is_rest_day: true } : d));
+  const context = coachContext({ profile, prefs, streak, days: ahead, todayState: state, lastWorkout: last?.[0] ? localNow(now.tz, new Date(last[0].started_at)).date : null, fuel }, locale, now);
   // Days before someone joined were never theirs to miss.
   const joined = localNow(now.tz, new Date(user.created_at)).date;
   const tiles: WeekTileState[] = Array.from({ length: 7 }, (_, i) => {

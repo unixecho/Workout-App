@@ -17,7 +17,7 @@ export function ShowRoom() {
   const demo = DEMOS[i];
   return (
     <div className="gl-surf" style={{ padding: 14 }}>
-      <Exercise3D key={demo.slug} {...demo} mistakeText={t.landing.demos[i].mistake} name={t.landing.demos[i].name} height={400} />
+      <Exercise3D key={demo.slug} {...demo} shown={[t.landing.demos[i].mistake]} name={t.landing.demos[i].name} height={400} />
       <div className="gl-chips" role="group" aria-label={t.landing.demoLabel} style={{ marginTop: 12, justifyContent: "center" }}>
         {DEMOS.map((d, n) => <button key={d.slug} type="button" className="gl-chip" aria-pressed={n === i} onClick={() => setI(n)}>{t.landing.demos[n].name}</button>)}
       </div>

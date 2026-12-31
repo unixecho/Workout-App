@@ -36,7 +36,6 @@ export function FuelStrip({ items }: { items: FuelItem[] }) {
             const name = fuelName(item, locale);
             return (
               <button key={item.id} type="button" className="fuel-quick" style={{ "--c": done ? "var(--green)" : look.color } as React.CSSProperties}
-                aria-label={t.fuel.addTo(amountLabel(item.step, item.unit, locale), name)}
                 onClick={() => { tapFeedback(); run(async () => { add(item.id); await logFuel(item.id, item.step); }); }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span aria-hidden style={{ fontSize: 19 }}>{look.emoji}</span><b style={{ flex: 1, fontSize: 14.5 }}>{name}</b>
@@ -44,6 +43,7 @@ export function FuelStrip({ items }: { items: FuelItem[] }) {
                 </span>
                 <span className="fuel-bar"><span style={{ transform: `scaleX(${Math.min(1, item.total / item.dailyTarget)})` }} /></span>
                 <span className="gl-note" style={{ fontSize: 12.5 }}><bdi>{amountLabel(item.total, item.unit, locale)}</bdi> / <bdi>{amountLabel(item.dailyTarget, item.unit, locale)}</bdi></span>
+                <span className="sr-only">{t.fuel.addTo(amountLabel(item.step, item.unit, locale), name)}</span>
               </button>
             );
           })}

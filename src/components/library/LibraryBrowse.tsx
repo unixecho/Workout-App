@@ -7,7 +7,7 @@ import { GlassHeader } from "@/components/glass/Header";
 import { Icon } from "@/components/glass/Icon";
 import { useI18n } from "@/lib/i18n/client";
 
-export interface LibraryItem { slug: string; name: string; muscles: string[]; equipment: string; difficulty: number; pattern: string; warns: boolean; fits: boolean }
+export interface LibraryItem { slug: string; name: string; english: string; muscles: string[]; equipment: string; difficulty: number; pattern: string; warns: boolean; fits: boolean }
 
 const FILTERS: Record<string, string[] | null> = {
   All: null, "Safe for me": null, Legs: ["Quads", "Glutes", "Hamstrings", "Calves"], Push: ["Chest", "Triceps", "Delts"], Pull: ["Back", "Biceps"], Core: ["Core"], Cardio: ["Cardio"], "Warm-up": ["Warmup"],
@@ -19,8 +19,8 @@ export function LibraryBrowse({ items, pickDayId, visitor }: { items: LibraryIte
   const [filter, setFilter] = useState(pickDayId ? "Safe for me" : "All");
   const needle = useDeferredValue(query).trim().toLowerCase();
   const shown = useMemo(() => items.filter((e) => {
-    // Muscles are searchable in the person's language even while names are English.
-    if (needle && ![e.name, ...e.muscles, ...e.muscles.map((m) => t.content.muscles[m] ?? "")].some((s) => s.toLowerCase().includes(needle))) return false;
+    // Both languages: many people know the English name of an exercise.
+    if (needle && ![e.name, e.english, ...e.muscles, ...e.muscles.map((m) => t.content.muscles[m] ?? "")].some((s) => s.toLowerCase().includes(needle))) return false;
     if (filter === "Safe for me") return e.fits;
     const muscles = FILTERS[filter];
     return !muscles || e.muscles.some((m) => muscles.includes(m));

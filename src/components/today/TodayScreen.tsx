@@ -40,7 +40,7 @@ export function TodayScreen(p: {
     <main className="gl-page">
       <GlassHeader eyebrow={p.dateLabel} title={t.today.greeting(p.name)} actions={
         <>
-          <Link href="/stats" className="gl-pill gl-pill--warm" style={{ fontSize: 15, padding: "9px 12px" }} aria-label={t.player.streakNow(p.streak)}><Icon name="flame" size={17} />{p.streak}</Link>
+          <Link href="/stats" className="gl-pill gl-pill--warm" style={{ fontSize: 15, padding: "9px 12px" }}><Icon name="flame" size={17} /><span aria-hidden>{p.streak}</span><span className="sr-only">{t.player.streakNow(p.streak)}</span></Link>
           <ProfileButton name={p.name} />
         </>
       } />

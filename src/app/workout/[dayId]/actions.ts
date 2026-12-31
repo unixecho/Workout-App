@@ -1,5 +1,7 @@
 "use server";
 
+import { exerciseName } from "@/lib/i18n/exercises";
+import { getI18n } from "@/lib/i18n/server";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { badgeMet, type BadgeRule } from "@/lib/badges";
@@ -116,12 +118,13 @@ export async function completeWorkout(workoutLogId: string): Promise<WorkoutResu
   }
 
   // ---- records ----
+  const { locale } = await getI18n();
   const best = new Map<string, number>();
   for (const b of before ?? []) {
     const w = topWeight(normalizeSets(b.sets_completed));
     if (w && w > (best.get(b.exercise_id) ?? 0)) best.set(b.exercise_id, w);
   }
-  const nameOf = new Map(done.map((d) => [d.exerciseId, d.name]));
+  const nameOf = new Map(done.map((d) => [d.exerciseId, exerciseName(d, locale)]));
   const records = newRecords(done, best).map((r) => ({ exercise: nameOf.get(r.exerciseId) ?? "", weight: r.weight }));
 
   // ---- badges ----

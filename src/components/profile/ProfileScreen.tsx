@@ -116,7 +116,7 @@ export function ProfileScreen(p: Props) {
         <Group title={s.groupAccount}>
           {!p.isGuest && <div className="gl-row gl-row--line"><span style={{ flex: 1 }}>{s.email}</span><bdi className="gl-note" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.email}</bdi></div>}
           {p.blocked.length > 0 && <Row icon="shield" label={s.blockedPeople} value={String(p.blocked.length)} onClick={() => open("blocked")} />}
-          <a className="gl-row gl-row--line" href="/api/me/export" download><span className="gl-chipicon"><Icon name="drop" size={18} /></span><span style={{ flex: 1 }}>{s.exportData}</span></a>
+          <a className="gl-row gl-row--line" href="/api/me/export" download><span className="gl-chipicon"><Icon name="share" size={18} /></span><span style={{ flex: 1 }}>{s.exportData}</span></a>
           {(["privacy", "terms", "accessibility"] as const).map((page) => <Link key={page} className="gl-row gl-row--line" href={`/legal/${page}`} prefetch={false}><span style={{ flex: 1 }}>{t.legal.titles[page]}</span><Chevron /></Link>)}
         </Group>
 

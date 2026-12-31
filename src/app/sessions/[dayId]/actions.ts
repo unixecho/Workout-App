@@ -9,10 +9,10 @@ import type { z } from "zod";
 
 export type DoseUpdate = z.input<typeof v.doseUpdates>[number];
 
-export async function saveSession(planDayId: string, title: string, updates: DoseUpdate[], removedIds: string[]) {
+export async function saveSession(planDayId: string, title: string | null, updates: DoseUpdate[], removedIds: string[]) {
   const { supabase, user } = await requireUser();
   const day = parse(v.uuid, planDayId);
-  const name = parse(v.sessionTitle, title);
+  const name = title === null ? null : parse(v.sessionTitle, title);
   const doses = parse(v.doseUpdates, updates);
   const removed = parse(v.uuids, removedIds);
 
@@ -26,7 +26,7 @@ export async function saveSession(planDayId: string, title: string, updates: Dos
   for (const r of saved) check(r.error, "save doses");
 
   const { data: rows } = await supabase.from("session_exercises").select("dose_type, sets, reps_max, seconds, rest_seconds").eq("plan_day_id", day);
-  const { data: done, error } = await supabase.from("plan_days").update({ session_title: name, est_duration_min: estimateMinutes(rows ?? []) }).eq("id", day).select("id");
+  const { data: done, error } = await supabase.from("plan_days").update({ ...(name ? { session_title: name } : {}), est_duration_min: estimateMinutes(rows ?? []) }).eq("id", day).select("id");
   check(error, "save session");
   if (!done?.length) throw new ActionError("forbidden");
   for (const p of ["/plan", "/today", `/sessions/${day}`]) revalidatePath(p);

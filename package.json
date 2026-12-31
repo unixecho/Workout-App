@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/unit/*.test.ts",
+    "test:security": "node scripts/check-security.mjs",
+    "test:e2e": "node tests/e2e/run.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.3",
@@ -40,6 +44,7 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.188.0",
     "@types/web-push": "^3.6.4",
+    "axe-core": "^4.14.1",
     "eslint": "^9",
     "eslint-config-next": "^16.5.3",
     "sharp": "^0.35.3",

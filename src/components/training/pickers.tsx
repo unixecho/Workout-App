@@ -54,7 +54,7 @@ export function DayPicker({ days, onChange }: { days: number[]; onChange: (days:
   return (
     <div role="group" aria-label={t.profile.trainingDays} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
       {weekdayDisplayOrder(locale).map((i) => (
-        <button key={i} type="button" className="gl-chip" style={{ padding: 0, height: 48, justifyContent: "center" }} aria-label={t.plan.dayLong[i]} aria-pressed={days.includes(i)} onClick={() => onChange(days.includes(i) ? days.filter((x) => x !== i) : [...days, i].sort((a, b) => a - b))}>{t.today.weekLetters[i]}</button>
+        <button key={i} type="button" className="gl-chip" style={{ padding: 0, height: 48, justifyContent: "center" }} aria-pressed={days.includes(i)} onClick={() => onChange(days.includes(i) ? days.filter((x) => x !== i) : [...days, i].sort((a, b) => a - b))}><span aria-hidden>{t.today.weekLetters[i]}</span><span className="sr-only">{t.plan.dayLong[i]}</span></button>
       ))}
     </div>
   );

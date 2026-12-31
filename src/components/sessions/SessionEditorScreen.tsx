@@ -261,7 +261,7 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
     run(async () => {
       await saveSession(
         dayId,
-        title,
+        title === initialTitle ? null : title, // unchanged: keep the stored one, which other languages translate
         items.map((i, idx) => ({ id: i.id, order_index: idx, sets: i.sets, reps_min: i.repsMin, reps_max: i.repsMax, seconds: i.seconds, rest_seconds: i.restSeconds })),
         removed,
       );

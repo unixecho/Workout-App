@@ -13,8 +13,8 @@ import { useI18n } from "@/lib/i18n/client";
  * most common mistake. three.js is downloaded only when one is on screen, and
  * a device without WebGL gets the drawn figure instead.
  */
-export function Exercise3D({ slug, pattern, name, muscles, mistakes = [], mistakeText, height = 280, bare = false }: {
-  slug: string; pattern: string; name: string; muscles: readonly string[]; mistakes?: readonly string[]; mistakeText?: string; height?: number; bare?: boolean;
+export function Exercise3D({ slug, pattern, name, muscles, mistakes = [], shown, height = 280, bare = false }: {
+  slug: string; pattern: string; name: string; muscles: readonly string[]; mistakes?: readonly string[]; shown?: readonly string[]; height?: number; bare?: boolean;
 }) {
   const { t } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -96,7 +96,7 @@ export function Exercise3D({ slug, pattern, name, muscles, mistakes = [], mistak
         <>
           <Seg label={t.demo3d.view} value={wrong ? "wrong" : "right"} onChange={(v) => { setWrong(v === "wrong"); figure.current?.setWrong(v === "wrong"); }}
             items={[{ value: "right", label: t.demo3d.right }, { value: "wrong", label: t.demo3d.wrong }]} />
-          <figcaption className="f3d__caption" aria-live="polite">{wrong ? <><Icon name="alert" size={16} />{mistakeText ?? mistake}</> : <><Icon name="check" size={16} />{t.demo3d.rightHint}</>}</figcaption>
+          <figcaption className="f3d__caption" aria-live="polite">{wrong ? <><Icon name="alert" size={16} />{shown?.[mistakes.indexOf(mistake!)] ?? mistake}</> : <><Icon name="check" size={16} />{t.demo3d.rightHint}</>}</figcaption>
         </>
       )}
     </figure>

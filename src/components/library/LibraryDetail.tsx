@@ -9,7 +9,7 @@ import { useRun } from "@/lib/use-run";
 import { Difficulty, TryIt } from "./LibraryBrowse";
 
 interface Props {
-  exercise: { id: string; slug: string; name: string; muscles: string[]; equipment: string; difficulty: number; pattern: string; cues: string[]; mistakes: string[]; adaptation: string | null };
+  exercise: { id: string; slug: string; name: string; muscles: string[]; equipment: string; difficulty: number; pattern: string; cues: string[]; mistakes: string[]; mistakesShown: string[]; adaptation: string | null };
   pickDayId: string | null;
   visitor: boolean;
 }
@@ -21,14 +21,14 @@ export function LibraryDetail({ exercise: e, pickDayId, visitor }: Props) {
     <main className="gl-page gl-page--bare" style={pickDayId ? { paddingBottom: "calc(120px + var(--safe-bottom))" } : undefined}>
       <GlassHeader back={`/library${pickDayId ? `?pick=${pickDayId}` : ""}`} eyebrow={t.library.equipment[e.equipment] ?? e.equipment} title={e.name} />
       <div className="gl-stack">
-        <Exercise3D slug={e.slug} pattern={e.pattern} name={e.name} muscles={e.muscles} mistakes={e.mistakes} height={340} />
+        <Exercise3D slug={e.slug} pattern={e.pattern} name={e.name} muscles={e.muscles} mistakes={e.mistakes} shown={e.mistakesShown} height={340} />
         <div className="gl-chips" style={{ alignItems: "center" }}>
           {e.muscles.map((m) => <span key={m} className="gl-pill gl-pill--accent">{t.content.muscles[m] ?? m}</span>)}
           <Difficulty level={e.difficulty} />
         </div>
         {e.adaptation && <section className="gl-surf gl-surf--warm"><h2 style={head}><Icon name="shield" size={18} />{t.library.forYouTitle}</h2><p style={{ margin: 0, lineHeight: 1.5 }} dir="auto">{e.adaptation}</p></section>}
         {e.cues.length > 0 && <Points title={t.library.formTitle} items={e.cues} ordered />}
-        {e.mistakes.length > 0 && <Points title={t.library.commonMistakes} items={e.mistakes} />}
+        {e.mistakes.length > 0 && <Points title={t.library.commonMistakes} items={e.mistakesShown} />}
         {visitor && <TryIt />}
       </div>
       {pickDayId && <div className="wp-foot"><button type="button" className="gl-btn gl-btn--main gl-btn--wide" disabled={busy} onClick={() => run(() => addToSession(pickDayId, e.id))}><Icon name="plus" size={18} />{busy ? t.library.adding : t.library.addToSession}</button></div>}

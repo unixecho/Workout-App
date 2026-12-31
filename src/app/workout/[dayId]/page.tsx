@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { WorkoutPlayer, type PlayerExercise } from "@/components/workout/WorkoutPlayer";
 import { normalizeSets, suggest, type PastSession } from "@/lib/coach/progression";
 import { requireProfile } from "@/lib/data";
+import { exerciseCue, exerciseName, sentence } from "@/lib/i18n/exercises";
 import { getI18n } from "@/lib/i18n/server";
 import { adaptationNote, type ExerciseRow } from "@/lib/plan/exercises";
 import { loadKind } from "@/lib/plan/gear";
@@ -13,7 +14,7 @@ export default async function WorkoutPage({ params }: { params: Promise<{ dayId:
   const { dayId } = await params;
   if (!uuid.safeParse(dayId).success) notFound();
   const { supabase, user, profile, isGuest } = await requireProfile();
-  const { t } = await getI18n();
+  const { locale, t } = await getI18n();
 
   const [{ data: day }, { data: rows }, { data: openLogs }] = await Promise.all([
     supabase.from("plan_days").select("id, session_title, focus_muscles, est_duration_min").eq("id", dayId).maybeSingle(),
@@ -45,8 +46,8 @@ export default async function WorkoutPage({ params }: { params: Promise<{ dayId:
     const doseType = r.dose_type as "reps" | "time";
     const load = loadKind(ex.slug, ex.equipment);
     return {
-      id: r.id, exerciseId: ex.id, slug: ex.slug, name: ex.name, pattern: ex.demo_keyframes?.pattern ?? "squat", muscles: ex.muscle_groups ?? [],
-      formCue: ex.form_cues, mistakes: ex.common_mistakes ?? [], adaptation: adaptationNote(ex, profile.limitations ?? []),
+      id: r.id, exerciseId: ex.id, slug: ex.slug, name: exerciseName(ex, locale), pattern: ex.demo_keyframes?.pattern ?? "squat", muscles: ex.muscle_groups ?? [],
+      formCue: exerciseCue(ex, locale), mistakes: ex.common_mistakes ?? [], mistakesShown: (ex.common_mistakes ?? []).map((m) => sentence(m, locale)), adaptation: sentence(adaptationNote(ex, profile.limitations ?? []), locale),
       isWarmup: r.is_warmup, isCooldown: r.is_cooldown, isOptional: r.is_optional,
       doseType, sets: r.sets ?? 1, repsMin: r.reps_min, repsMax: r.reps_max, seconds: r.seconds, restSeconds: main ? (r.rest_seconds ?? 60) : 0,
       weighted: doseType === "reps" && load !== "bodyweight",

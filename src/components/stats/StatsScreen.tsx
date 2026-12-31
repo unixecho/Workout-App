@@ -56,7 +56,7 @@ export function StatsScreen(p: Props) {
             <p style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ fontSize: 38, fontWeight: 800, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.streak}</span><span style={{ fontWeight: 600 }}>{t.stats.dayStreak}</span></p>
             <span className="gl-note">{t.stats.longest(p.longest)}</span>
           </div>
-          <span className="gl-pill gl-pill--accent" aria-label={t.stats.freezesLabel(p.freezes)}><span aria-hidden dir="ltr">❄️ ×{p.freezes}</span></span>
+          <span className="gl-pill gl-pill--accent" role="img" aria-label={t.stats.freezesLabel(p.freezes)}><span aria-hidden dir="ltr">❄️ ×{p.freezes}</span></span>
         </section>
 
         <section className="gl-surf" style={{ display: "flex", alignItems: "center", gap: 16 }}>

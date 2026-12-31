@@ -26,7 +26,8 @@ export interface PlayerExercise {
   pattern: string;
   muscles: string[];
   formCue: string | null;
-  mistakes: string[];
+  mistakes: string[]; // English: the 3D trainer matches on it
+  mistakesShown: string[];
   adaptation: string | null;
   isWarmup: boolean;
   isCooldown: boolean;
@@ -182,7 +183,7 @@ export function WorkoutPlayer({ dayId, title, subtitle, exercises, existingLogId
                 <div>
                   {open && (
                     <div className="wp-body">
-                      <Exercise3D slug={e.slug} pattern={e.pattern} name={e.name} muscles={e.muscles} mistakes={e.mistakes} />
+                      <Exercise3D slug={e.slug} pattern={e.pattern} name={e.name} muscles={e.muscles} mistakes={e.mistakes} shown={e.mistakesShown} />
                       {e.suggestion && <Coaching e={e} unit={unit} />}
                       {e.doseType === "reps" ? (
                         <SetLogger e={e} isDone={isDone} logged={sets[e.id] ?? []} unit={unit} weight={weightOf(e)} startReps={repsOf(e)}
@@ -192,7 +193,7 @@ export function WorkoutPlayer({ dayId, title, subtitle, exercises, existingLogId
                       )}
                       {e.adaptation && <div className="wp-note wp-note--warm"><Icon name="shield" size={18} /><span><b>{t.player.forYou}</b>{e.adaptation}</span></div>}
                       {e.formCue && <div className="wp-note"><Icon name="target" size={18} /><span><b>{t.player.form}</b>{e.formCue}</span></div>}
-                      {e.mistakes.length > 0 && <div className="wp-note wp-note--warm"><Icon name="alert" size={18} /><span><b>{t.player.watchFor}</b><ul>{e.mistakes.map((m) => <li key={m}>{m}</li>)}</ul></span></div>}
+                      {e.mistakesShown.length > 0 && <div className="wp-note wp-note--warm"><Icon name="alert" size={18} /><span><b>{t.player.watchFor}</b><ul>{e.mistakesShown.map((m) => <li key={m}>{m}</li>)}</ul></span></div>}
                       <button type="button" className={`gl-btn gl-btn--wide${isDone ? " gl-btn--ok" : ""}`} onClick={() => toggle(e)}>{isDone ? <><Icon name="undo" size={18} />{t.player.notDone}</> : <><Icon name="check" size={18} />{t.player.markComplete}</>}</button>
                     </div>
                   )}
@@ -373,7 +374,7 @@ function RestTimer({ rest, onMore, onEnd }: { rest: { until: number; total: numb
       <span className="gl-note" style={{ fontWeight: 700 }}>{t.player.rest}</span>
       <b role="timer" dir="ltr">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</b>
       <span style={{ flex: 1 }} />
-      <button type="button" className="gl-btn gl-btn--small" dir="ltr" aria-label={t.player.moreRest} onClick={onMore}>+15{t.player.secondsSuffix}</button>
+      <button type="button" className="gl-btn gl-btn--small" dir="ltr" onClick={onMore}><span aria-hidden>+15{t.player.secondsSuffix}</span><span className="sr-only">{t.player.moreRest}</span></button>
       <button type="button" className="gl-btn gl-btn--small gl-btn--soft" onClick={onEnd}>{t.common.skip}</button>
     </Glass>
   );

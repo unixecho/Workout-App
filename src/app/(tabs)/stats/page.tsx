@@ -1,3 +1,5 @@
+import { exerciseName } from "@/lib/i18n/exercises";
+import { getI18n } from "@/lib/i18n/server";
 import { StatsScreen } from "@/components/stats/StatsScreen";
 import { getActivePlan, requireProfile } from "@/lib/data";
 import { estimateOneRepMax, normalizeSets } from "@/lib/coach/progression";
@@ -7,7 +9,7 @@ import { addDays, daysBetween, localNow, weekStartOf } from "@/lib/time";
 import type { UnitPref } from "@/lib/units";
 
 export default async function StatsPage() {
-  const [{ supabase, user, profile }, now] = await Promise.all([requireProfile(), getLocalNow()]);
+  const [{ supabase, user, profile }, now, { locale }] = await Promise.all([requireProfile(), getLocalNow(), getI18n()]);
   const [{ data: streak }, { data: logs }, plan, { data: weighIns }, { data: exLogs }, { count: badgesEarned }, { count: badgesTotal }] = await Promise.all([
     supabase.from("streaks").select("*").eq("user_id", user.id).maybeSingle(),
     supabase.from("workout_logs").select("id, plan_day_id, started_at, duration_seconds, total_reps").eq("user_id", user.id).eq("status", "complete").order("started_at", { ascending: false }).limit(1000),
@@ -41,7 +43,7 @@ export default async function StatsPage() {
     for (const s of sets) {
       if (!s.weight || !s.reps) continue;
       volumeKg += s.weight * s.reps;
-      const lift = lifts.get(ex.slug) ?? { slug: ex.slug, name: ex.name, best: 0, oneRep: 0, points: new Map<string, number>() };
+      const lift = lifts.get(ex.slug) ?? { slug: ex.slug, name: exerciseName(ex, locale), best: 0, oneRep: 0, points: new Map<string, number>() };
       lift.best = Math.max(lift.best, s.weight);
       lift.oneRep = Math.max(lift.oneRep, estimateOneRepMax([s]) ?? s.weight);
       lift.points.set(at, Math.max(lift.points.get(at) ?? 0, s.weight));
