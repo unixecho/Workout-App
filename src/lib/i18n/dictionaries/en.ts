@@ -187,7 +187,7 @@ export const en = {
   stats: {
     eyebrow: "Your progress",
     title: "Stats",
-    dayStreak: "day streak",
+    dayStreak: (n: number): string => (n === 1 ? "day in a row" : "days in a row"),
     longest: (n: number) => `Longest: ${n} day${n === 1 ? "" : "s"}`,
     sessionsThisWeek: (done: number, planned: number) => `${done}/${planned} sessions this week`,
     keepRhythm: "Keep the rhythm going",

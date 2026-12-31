@@ -254,7 +254,7 @@ export const he: Dictionary = {
   stats: {
     eyebrow: "ההתקדמות שלך",
     title: "נתונים",
-    dayStreak: "ימים ברצף",
+    dayStreak: (n: number) => (n === 1 ? "יום ברצף" : "ימים ברצף"),
     longest: (n: number) => (n === 1 ? "השיא: יום אחד" : n === 2 ? "השיא: יומיים" : `השיא: ${n} ימים`),
     sessionsThisWeek: (done: number, planned: number) => `${done}/${planned} אימונים השבוע`,
     keepRhythm: "שומרים על הקצב",

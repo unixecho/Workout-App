@@ -53,7 +53,7 @@ export function StatsScreen(p: Props) {
         <section className="gl-surf gl-surf--warm" style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <span aria-hidden style={{ fontSize: 42, lineHeight: 1 }}>🔥</span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ fontSize: 38, fontWeight: 800, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.streak}</span><span style={{ fontWeight: 600 }}>{t.stats.dayStreak}</span></p>
+            <p style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ fontSize: 38, fontWeight: 800, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.streak}</span><span style={{ fontWeight: 600 }}>{t.stats.dayStreak(p.streak)}</span></p>
             <span className="gl-note">{t.stats.longest(p.longest)}</span>
           </div>
           <span className="gl-pill gl-pill--accent" role="img" aria-label={t.stats.freezesLabel(p.freezes)}><span aria-hidden dir="ltr">❄️ ×{p.freezes}</span></span>
