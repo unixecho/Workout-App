@@ -1,0 +1,60 @@
+# Everything, every night: types, unit, security and package checks, then a
+# person's whole day on the website and in the phone app, English and Hebrew,
+# on a throwaway copy with its own database. Each part gets one retest.
+name: Daily run
+on:
+  schedule: [{ cron: "41 1 * * *" }]
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [src/**, mobile/**, tests/**, qa/**, supabase/**, scripts/**, package-lock.json, .github/workflows/daily.yml]
+permissions:
+  contents: read
+concurrency:
+  group: daily-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [basics, website, friends, app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - if: matrix.part != 'basics'
+        run: npx playwright install --with-deps chromium
+      - run: qa/daily.sh ${{ matrix.part }}
+        env: { SHOTS: "${{ github.workspace }}/shots" }
+      - if: always() && matrix.part != 'basics'
+        uses: actions/upload-artifact@v4
+        with: { name: "screens-${{ matrix.part }}", path: shots, retention-days: 7, if-no-files-found: ignore }
+      - if: failure()
+        run: mkdir -p failed && touch "failed/${{ matrix.part }}"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: "failed-${{ matrix.part }}", path: failed, retention-days: 7 }
+  alarm:
+    needs: part
+    if: always() && github.ref == 'refs/heads/main' && needs.part.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    concurrency: { group: alarm }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: failed-*, path: failed, merge-multiple: true }
+      - name: Alarm
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.part.result }}
+        run: |
+          names=$(ls failed 2>/dev/null | sed 's/.*/"&"/' | paste -sd, -)
+          if [ "$RESULT" = success ]; then echo '[]'; else echo "[${names:-\"the checks could not run\"}]"; fi > failed.json
+          node scripts/alarm.mjs "Daily run" failed.json

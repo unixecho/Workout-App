@@ -4,7 +4,7 @@ import { contentSecurityPolicy } from "@/lib/server/csp";
 
 /** Pages anyone may open. Everything else needs a session (a guest one counts). */
 const PUBLIC_EXACT = new Set(["/", "/robots.txt", "/sitemap.xml", "/opengraph-image", "/offline"]);
-const PUBLIC_PREFIXES = ["/onboarding", "/auth", "/legal", "/library", "/api/cron", "/api/app", "/.well-known"];
+const PUBLIC_PREFIXES = ["/onboarding", "/auth", "/legal", "/library", "/api/cron", "/api/app", "/api/health", "/.well-known"];
 export const isPublicPath = (path: string) => PUBLIC_EXACT.has(path) || PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /**

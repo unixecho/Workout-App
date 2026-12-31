@@ -4,6 +4,7 @@ import { asLocale, negotiateLocale } from "@/lib/i18n";
 import { APP_ACTIONS } from "@/lib/server/app-actions";
 import { asApp } from "@/lib/server/app-request";
 import { ActionError, getLocalNow, rateLimit, requireUser } from "@/lib/server/guard";
+import { logError } from "@/lib/server/log";
 import { exportData } from "@/lib/server/export";
 import { loadBadges } from "@/lib/server/screens/badges";
 import { loadFriends } from "@/lib/server/screens/friends";
@@ -73,7 +74,7 @@ function answerFor(error: unknown): [object, number] {
   if (digest === "NEXT_HTTP_ERROR_FALLBACK;404") return [{ missing: true }, 200];
   if (error instanceof ActionError) return [{ error: error.code }, error.code === "signed_out" ? 401 : error.code === "slow_down" ? 429 : 400];
   if (error instanceof SyntaxError) return [{ error: "invalid" }, 400];
-  console.error("[app]", error);
+  logError("app", error);
   return [{ error: "failed" }, 500];
 }
 

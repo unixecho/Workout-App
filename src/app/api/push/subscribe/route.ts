@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getLocale } from "@/lib/i18n/server";
 import { isAllowedPushEndpoint } from "@/lib/push/endpoint";
 import { getSession } from "@/lib/server/guard";
+import { logError } from "@/lib/server/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pushSubscription } from "@/lib/validation";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   if ((count ?? 0) >= 20) return no(429, "slow_down");
   const { endpoint, keys } = parsed.data;
   const { error } = await admin.from("push_subscriptions").upsert({ endpoint, user_id: user.id, p256dh: keys.p256dh, auth: keys.auth, locale: await getLocale() }, { onConflict: "endpoint" });
-  if (error) { console.error("[push] save", error.message); return no(500, "failed"); }
+  if (error) { logError("push save", error); return no(500, "failed"); }
   return NextResponse.json({ ok: true });
 }
 

@@ -5,6 +5,7 @@ import type { Locale } from "@/lib/i18n";
 import { pushTo } from "@/lib/push/send";
 import { coachContext, toFuelItems, type CoachRows } from "@/lib/server/coach";
 import { bearerMatches } from "@/lib/server/http";
+import { logError } from "@/lib/server/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localNow, safeTimeZone } from "@/lib/time";
 
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
   if (!allowed) return NextResponse.json({ error: "forbidden" }, { status: 401 });
 
   const { data: subscribers, error } = await admin.from("push_subscriptions").select("user_id, locale").limit(5000);
-  if (error) { console.error("[nudges]", error.message); return NextResponse.json({ error: "failed" }, { status: 500 }); }
+  if (error) { logError("nudges", error); return NextResponse.json({ error: "failed" }, { status: 500 }); }
   const locales = new Map((subscribers ?? []).map((s) => [s.user_id as string, s.locale as Locale]));
   const ids = [...locales.keys()];
   let sent = 0;
@@ -68,5 +69,5 @@ async function sendBatch(admin: ReturnType<typeof createAdminClient>, ids: strin
     }
     return count;
   });
-  return (await Promise.all(jobs.map((j) => j.catch((e) => { console.error("[nudges]", e instanceof Error ? e.message : e); return 0; })))).reduce((a, b) => a + b, 0);
+  return (await Promise.all(jobs.map((j) => j.catch((e) => { logError("nudges", e); return 0; })))).reduce((a, b) => a + b, 0);
 }

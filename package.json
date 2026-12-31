@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/unit/*.test.ts",
     "test:security": "node scripts/check-security.mjs",
+    "test:live": "node tests/live/smoke.mjs",
     "test:e2e": "node tests/e2e/run.mjs && node tests/e2e/friends.mjs && node tests/e2e/app.mjs"
   },
   "dependencies": {
@@ -50,6 +51,7 @@
     "axe-core": "^4.14.1",
     "eslint": "^9",
     "eslint-config-next": "^16.5.3",
+    "playwright": "^1.66.1",
     "sharp": "^0.35.3",
     "tsx": "^4.23.18",
     "typescript": "^5",

@@ -1,4 +1,5 @@
 import { readReturn } from "@/lib/auth-return";
+import { logError } from "@/lib/server/log";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    console.error("[auth] code exchange", error.code ?? error.message);
+    logError("auth code exchange", error);
     return go("/onboarding?auth=failed");
   }
   return go(next);

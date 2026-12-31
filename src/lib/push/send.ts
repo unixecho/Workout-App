@@ -1,5 +1,6 @@
 import "server-only";
 import * as webpush from "web-push";
+import { logError } from "@/lib/server/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/lib/i18n";
 import { isAllowedPushEndpoint } from "./endpoint";
@@ -16,7 +17,7 @@ function configured(): boolean {
     webpush.setVapidDetails(subject, pub, key);
     ready = true;
   } catch (e) {
-    console.error("[push] bad VAPID configuration", e instanceof Error ? e.message : "");
+    logError("push settings", e);
     ready = false;
   }
   return ready;
@@ -38,7 +39,7 @@ export async function pushTo(userId: string, message: (locale: Locale) => PushMe
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode;
       if (status === 404 || status === 410) await admin.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
-      else console.error("[push] send failed", status ?? "network");
+      else logError("push send", String(status ?? "network"));
       return false;
     }
   }));

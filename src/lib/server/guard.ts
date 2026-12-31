@@ -3,6 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import type { ZodType } from "zod";
 import { appRequest } from "@/lib/server/app-request";
+import { logError } from "@/lib/server/log";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localNow, safeTimeZone, TZ_COOKIE } from "@/lib/time";
@@ -48,7 +49,7 @@ export function parse<T>(schema: ZodType<T>, value: unknown): T {
 /** Database errors: logged here, never shown. */
 export function check(error: { message: string; code?: string } | null, where: string): void {
   if (!error) return;
-  console.error(`[${where}] ${error.code ?? ""} ${error.message}`);
+  logError(where, error);
   throw new ActionError("failed");
 }
 
@@ -56,7 +57,7 @@ export function check(error: { message: string; code?: string } | null, where: s
 export async function rateLimit(key: string, max: number, windowSeconds: number) {
   const { data, error } = await createAdminClient().rpc("check_rate_limit", { p_key: key, p_max: max, p_window_seconds: windowSeconds });
   if (error) {
-    console.error(`[rate-limit] ${error.message}`);
+    logError("rate-limit", error);
     return;
   }
   if (data === false) throw new ActionError("slow_down");

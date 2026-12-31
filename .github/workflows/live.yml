@@ -1,0 +1,49 @@
+# Looks at the live site every hour and after every deploy. Read only. What
+# fails twice opens the alarm issue; it closes itself when all is fine again.
+name: Live site
+on:
+  schedule: [{ cron: "23 * * * *" }]
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: Fail on purpose against a pretend site, to prove the alarm works
+        type: choice
+        options: ["no", "break", "repair"]
+        default: "no"
+permissions:
+  contents: read
+jobs:
+  look:
+    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && startsWith(github.event.deployment_status.environment, 'Production'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    concurrency: { group: alarm }
+    env:
+      BASE_URL: ${{ vars.APP_API_URL }}
+      EXPECT_RELEASE: ${{ github.event.deployment.sha }}
+      RESULT: ${{ github.workspace }}/failed.json
+      REHEARSAL: ${{ inputs.rehearsal || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Look at the live site
+        if: env.REHEARSAL == 'no'
+        run: npm run test:live
+      - name: Rehearsal against a pretend site that is down
+        if: env.REHEARSAL == 'break'
+        env: { BASE_URL: "http://127.0.0.1:9", RETRY_WAIT: "2" }
+        run: npm run test:live
+      - name: Rehearsal, repaired
+        if: env.REHEARSAL == 'repair'
+        run: echo '[]' > "$RESULT"
+      - name: Alarm
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALARM_LABEL: ${{ env.REHEARSAL == 'no' && 'alarm' || 'alarm-rehearsal' }}
+        run: node scripts/alarm.mjs "Live site" "$RESULT"

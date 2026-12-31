@@ -29,7 +29,8 @@ const TEXT = {
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
 const STORES = { "app-store": [1320, 2868], "google-play": [1080, 1920] };
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-const back = "background: radial-gradient(90% 60% at 100% 0%, rgba(61,139,253,.5), transparent 70%), radial-gradient(90% 50% at 0% 100%, rgba(48,209,88,.32), transparent 70%), #0a0d12; color: #f2f4f7; font-family: Inter, 'Noto Sans Hebrew', system-ui, sans-serif;";
+const back = "background: radial-gradient(90% 60% at 100% 0%, rgba(61,139,253,.5), transparent 70%), radial-gradient(90% 50% at 0% 100%, rgba(48,209,88,.32), transparent 70%), #0a0d12; color: #f2f4f7; font-family: Heebo, Inter, system-ui, sans-serif;";
+const font = `<style>@font-face{font-family:Heebo;src:url(data:font/woff2;base64,${readFileSync("src/app/fonts/heebo-hebrew.woff2").toString("base64")}) format("woff2");font-weight:100 900;unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+FB1D-FB4F}[dir=rtl] h1{letter-spacing:normal!important}</style>`;
 
 /** Six weeks of getting stronger, three to four workouts a week. */
 async function history(userId) {
@@ -113,13 +114,15 @@ await Promise.all(Object.entries(TEXT).map(async ([lang, w]) => {
     let n = 0;
     for (const [name, text] of Object.entries(w.shots)) {
       const u = width / 100;
-      await frame.setContent(`<body dir="${lang === "he" ? "rtl" : "ltr"}" style="margin:0;height:100vh;overflow:hidden;${back}"><h1 style="margin:${u * 7}px ${u * 7}px ${u * 5}px;font-size:${u * 9.2}px;line-height:1.08;letter-spacing:-.03em;white-space:pre-line;text-align:center">${escape(text)}</h1><img src="data:image/png;base64,${raw[name]}" style="display:block;width:${u * (store === "app-store" ? 84 : 70)}px;margin:0 auto;border-radius:${u * 6}px;box-shadow:0 0 0 ${u * 0.9}px #1d232d, 0 ${u * 4}px ${u * 12}px rgba(0,0,0,.6)"></body>`);
-      await frame.waitForTimeout(150);
+      await frame.setContent(`${font}<body dir="${lang === "he" ? "rtl" : "ltr"}" style="margin:0;height:100vh;overflow:hidden;${back}"><h1 style="margin:${u * 7}px ${u * 7}px ${u * 5}px;font-size:${u * 9.2}px;line-height:1.08;letter-spacing:-.03em;white-space:pre-line;text-align:center">${escape(text)}</h1><img src="data:image/png;base64,${raw[name]}" style="display:block;width:${u * (store === "app-store" ? 84 : 70)}px;margin:0 auto;border-radius:${u * 6}px;box-shadow:0 0 0 ${u * 0.9}px #1d232d, 0 ${u * 4}px ${u * 12}px rgba(0,0,0,.6)"></body>`);
+      await frame.evaluate(() => document.fonts.ready);
+    await frame.waitForTimeout(150);
       await frame.screenshot({ path: `${dir}/${++n}-${name}.jpg`, type: "jpeg", quality: 90 });
     }
   }
   await frame.setViewportSize({ width: 1024, height: 500 });
-  await frame.setContent(`<body dir="${lang === "he" ? "rtl" : "ltr"}" style="margin:0;height:100vh;overflow:hidden;display:flex;align-items:center;gap:40px;padding:0 60px;box-sizing:border-box;${back}"><div style="flex:1"><b style="font-size:84px;letter-spacing:-.04em">RepUp</b><p style="margin:8px 0 0;font-size:34px;line-height:1.25;color:#c3ccd8">${escape(w.tagline)}</p></div><img src="data:image/png;base64,${raw.workout}" style="width:300px;margin-top:190px;border-radius:26px;box-shadow:0 0 0 5px #1d232d"></body>`);
+  await frame.setContent(`${font}<body dir="${lang === "he" ? "rtl" : "ltr"}" style="margin:0;height:100vh;overflow:hidden;display:flex;align-items:center;gap:40px;padding:0 60px;box-sizing:border-box;${back}"><div style="flex:1"><b style="font-size:84px;letter-spacing:-.04em">RepUp</b><p style="margin:8px 0 0;font-size:34px;line-height:1.25;color:#c3ccd8">${escape(w.tagline)}</p></div><img src="data:image/png;base64,${raw.workout}" style="width:300px;margin-top:190px;border-radius:26px;box-shadow:0 0 0 5px #1d232d"></body>`);
+  await frame.evaluate(() => document.fonts.ready);
   await frame.waitForTimeout(150);
   await frame.screenshot({ path: `store/google-play/${lang}/feature-graphic.png` });
   await context.close();

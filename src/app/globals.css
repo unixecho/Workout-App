@@ -2,6 +2,17 @@
    truth for every CSS custom property used across the app; do not redefine
    these locally in a component. */
 
+/* Hebrew letters only (11 KB): the phone's own Hebrew differs per device.
+   Latin letters and digits stay in the system font. */
+@font-face {
+  font-family: "Heebo";
+  src: url("./fonts/heebo-hebrew.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
+
 :root {
   /* Surfaces */
   --bg: #0a0d12;
@@ -73,6 +84,7 @@ body {
 body {
   color: var(--ink);
   font-family:
+    "Heebo",
     -apple-system,
     "SF Pro Text",
     "SF Pro Display",
@@ -80,6 +92,12 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   min-height: 100dvh;
+}
+
+/* Tight tracking suits big Latin type; Hebrew letters run into each other.
+   !important because some components set it in their style attribute. */
+[dir="rtl"] :not([dir="ltr"]) {
+  letter-spacing: normal !important;
 }
 
 /* The ambient glow, on its own fixed layer: background-attachment: fixed

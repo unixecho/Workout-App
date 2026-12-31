@@ -1,5 +1,6 @@
 "use server";
 
+import { logError } from "@/lib/server/log";
 import { exerciseName } from "@/lib/i18n/exercises";
 import { getI18n } from "@/lib/i18n/server";
 import { revalidatePath } from "next/cache";
@@ -124,7 +125,7 @@ export async function completeWorkout(workoutLogId: string, finishedAt?: string 
     const { error } = await admin.from("streaks").upsert({
       user_id: user.id, current_streak: streak.current, longest_streak: streak.longest, freeze_count: streak.freezes, last_credited_date: streak.last, updated_at: new Date().toISOString(),
     });
-    if (error) console.error("[streak]", error.message);
+    if (error) logError("streak", error);
   }
 
   // ---- records ----
@@ -162,7 +163,7 @@ export async function completeWorkout(workoutLogId: string, finishedAt?: string 
   const newBadges = (catalog ?? []).filter((b) => !earned.has(b.id) && badgeMet(b.unlock_rule as BadgeRule, facts));
   if (newBadges.length) {
     const { error } = await admin.from("user_badges").upsert(newBadges.map((b) => ({ user_id: user.id, badge_id: b.id, earned_at: new Date().toISOString() })), { onConflict: "user_id,badge_id" });
-    if (error) console.error("[badges]", error.message);
+    if (error) logError("badges", error);
   }
 
   // ---- feed (fan-out to friends happens in the database) ----

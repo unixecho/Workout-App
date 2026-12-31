@@ -9,7 +9,9 @@ export async function drawCard(card: ShareCard): Promise<Blob> {
   canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext("2d")!;
-  const font = (weight: number, size: number) => `${weight} ${size}px -apple-system, "SF Pro Display", system-ui, sans-serif`;
+  const font = (weight: number, size: number) => `${weight} ${size}px Heebo, -apple-system, "SF Pro Display", system-ui, sans-serif`;
+  // A canvas never waits for a font: without this the first card falls back.
+  if (card.rtl) await Promise.all([600, 700, 800].map((w) => document.fonts.load(font(w, 46), "\u05d0"))).catch(() => undefined);
   g.fillStyle = "#0a0d12";
   g.fillRect(0, 0, W, H);
   for (const [x, y, r, color] of [[W, -40, 900, "61,139,253"], [0, H, 820, "48,209,88"]] as const) {

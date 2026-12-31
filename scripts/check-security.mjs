@@ -12,6 +12,11 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 const failures = [];
 const expect = (ok, text) => { if (!ok) failures.push(text); };
 
+/**
+ * Twice: once with nothing granted by default, once like a Supabase project
+ * that opens every new table and function to the browser by itself.
+ */
+for (const openByDefault of [false, true]) {
 const db = await PGlite.create({ extensions: { pgcrypto } });
 await db.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -23,6 +28,7 @@ await db.exec(`
   grant usage on schema auth to anon, authenticated, service_role;
   create publication supabase_realtime;
 `);
+if (openByDefault) await db.exec(["tables", "sequences", "functions"].map((what) => `alter default privileges in schema public grant all on ${what} to anon, authenticated, service_role;`).join("\n"));
 for (const file of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()) {
   try { await db.exec(readFileSync(`supabase/migrations/${file}`, "utf8")); } catch (e) { console.error(`migration ${file}: ${e.message}`); process.exit(1); }
 }
@@ -36,9 +42,9 @@ const PUBLIC_READ = ["exercises", "badges"];
 for (const r of await rows(`select table_name, privilege_type from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public'`)) expect(r.privilege_type === "SELECT" && PUBLIC_READ.includes(r.table_name), `visitors have ${r.privilege_type} on ${r.table_name}`);
 for (const r of await rows(`select p.oid::regprocedure::text as f from pg_proc p where pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')`)) expect(false, `visitors can call ${r.f}`);
 // Written by the server only: nobody hands out their own streak or badge.
-const SERVER_ONLY = ["streaks", "user_badges", "activity_events", "feed_entries", "rate_limits", "user_reports", "exercises", "badges"];
+const SERVER_ONLY = ["streaks", "user_badges", "activity_events", "feed_entries", "rate_limits", "user_reports", "error_log", "push_subscriptions", "nudge_log", "exercises", "badges"];
 for (const t of SERVER_ONLY) for (const p of ["INSERT", "UPDATE", "DELETE"]) expect(!(await rows(`select has_table_privilege('authenticated', 'public.${t}', '${p}') ok`))[0].ok, `members have ${p} on ${t}`);
-for (const f of ["check_rate_limit", "purge_stale"]) for (const r of await rows(`select has_function_privilege('authenticated', oid, 'execute') ok from pg_proc where proname = '${f}'`)) expect(!r.ok, `members can call ${f}`);
+for (const f of ["check_rate_limit", "purge_stale", "log_error", "verify_cron_secret", "nudge_tick"]) for (const r of await rows(`select has_function_privilege('authenticated', oid, 'execute') ok from pg_proc where proname = '${f}'`)) expect(!r.ok, `members can call ${f}`);
 
 // ── The attacks ──────────────────────────────────────────────────────────
 const [mallory, victim, guest] = (await rows(`insert into auth.users (email, is_anonymous) values ('m@x.test', false), ('v@x.test', false), (null, true) returning id`)).map((r) => r.id);
@@ -69,7 +75,15 @@ await blocked("guest adds friends", guest, `insert into friend_requests (request
 await blocked("impossible age", mallory, `update profiles set age = -5`);
 await blocked("giant name", mallory, `update profiles set display_name = repeat('x', 50000)`);
 for (const { relname } of await rows(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'`)) if (!PUBLIC_READ.includes(relname)) await blocked(`visitor reads ${relname}`, null, `select * from ${relname}`);
+// Signed in is not enough for the server's own tables.
+for (const t of ["error_log", "rate_limits", "push_subscriptions", "nudge_log", "user_reports"]) await blocked(`member reads ${t}`, mallory, `select * from ${t}`);
+await blocked("forge an error line", mallory, `select log_error('x', 'y')`);
+// The error log: equal errors share a row and a flood stops at 300 rows.
+await db.exec(`select log_error('a', 'same'); select log_error('a', 'same'); select log_error('flood', 'm' || i) from generate_series(1, 400) i`);
+expect((await rows("select count from error_log where message = 'same'"))[0]?.count === 2, "equal errors don't share a row");
+expect((await rows("select count(*)::int n from error_log"))[0].n === 300, "the error log has no limit");
 await db.close();
+}
 
 // ── The code ─────────────────────────────────────────────────────────────
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" }).trim().split("\n");
