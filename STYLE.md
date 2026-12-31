@@ -26,7 +26,7 @@ Exact values pulled from the reference file's `:root` tokens and usage.
 | --- | --- | --- |
 | `--ink` | `#F2F4F7` | Primary text |
 | `--ink-dim` | `#9AA3AF` | Secondary text (metas, subtitles) |
-| `--ink-faint` | `#5B6472` | Tertiary text (footnotes, inactive states) |
+| `--ink-faint` | see `globals.css` (≥4.5:1) | Tertiary text (footnotes, inactive states) |
 
 ### Accents
 
@@ -149,6 +149,23 @@ signature iOS behavior. Contains eyebrow / large title / subtitle.
 
 ---
 
+### Glass (2026-12-31, replaces the sticky header and flat cards above)
+Built on `glisse`, in `src/components/glass`.
+
+- **Real refracting glass** only on what floats above content: header, tab bar,
+  the moving thumb of segmented controls, rest timer. Never on lists or text.
+- **Cards** are `.gl-surf`: a still, lightly frosted surface with a hairline and
+  a lit top edge. Tones: `--accent`, `--ok`, `--warm`.
+- Buttons `.gl-btn` (`--main` once per screen), chips `.gl-chip`, rows `.gl-row`,
+  fields `.gl-field`, sheets `<Sheet>`. Touch targets ≥44px.
+- Text on every surface ≥4.5:1; the e2e run measures it.
+- Glass falls back to a plain dark fill with reduced transparency or on
+  browsers without support.
+- glisse controls measure left to right: in Hebrew wrap them in `dir="ltr"` and
+  reverse the items.
+
+---
+
 ## 5. Motion system
 
 ### Principles (from the reference, binding everywhere)
@@ -163,6 +180,9 @@ signature iOS behavior. Contains eyebrow / large title / subtitle.
 4. Honor `@media (prefers-reduced-motion: reduce)` in everything we build.
 
 ### Exercise demo animations — required technique
+
+> 2026-12-31: exercises are shown with `<Exercise3D>`. The stick figures below
+> remain as list thumbnails and where 3D is unavailable. Same timing rules.
 
 The reference implements exercise demos as **animated SVG stick figures**:
 line-segment "bones" (blue, 6–7px round-capped strokes) + a circle head,

@@ -1,5 +1,22 @@
 # TODO
 
+## Now (2026-12-31)
+
+- [ ] ✋ **Owner: docs/LAUNCH.md, top to bottom.** Step 1 closes real holes.
+- [ ] After step 1: walk through the live site signed in with Google (friends,
+      pokes and the live feed have not been tested against a real Supabase
+      since the revamp)
+- [ ] First install on a real iPhone and Android phone: sign-in return,
+      reminders, back button, notch spacing
+- [ ] A trainer reviews exercise texts (Hebrew!) and 3D mistakes
+- [ ] Video form check: decide cost and privacy (FD §14.7)
+
+## Done (2026-12-31) — the revamp
+
+- [x] Personal-trainer version: guests, coach, fuel, 3D technique, glass design,
+      front page, legal pages, security rebuild, iPhone and Android projects,
+      automatic checks. Details in HANDOFF.md
+
 ## Done (2026-07-13)
 
 - [x] **Loading progression graphs** — Stats gained a "Loading progression"
@@ -252,7 +269,7 @@
 
 ## Open
 
-- [ ] **Hebrew locale — phase B/C** (docs/I18N.md §8–9): exercise content
+- [x] **Hebrew locale — phase B/C** (docs/I18N.md §8–9): exercise content
       translations (`exercise_translations` + `badge_translations` tables +
       reader fallback wiring + Hebrew content batches for the 105-exercise
       library — names, form cues, mistakes, adaptations); plan-title keys
@@ -273,12 +290,12 @@
 - [ ] Session Editor "Move to…" / "Duplicate" day actions (drag-to-reorder:
       done 2026-07-11)
 - [ ] Workout Player: "Remove from today" + "End workout early" flows
-- [ ] Notifications (workout reminder, streak-at-risk, social batch) — needs
+- [x] Notifications (workout reminder, streak-at-risk, social batch) — needs
       push infrastructure decision
 - [ ] Google OAuth consent screen verification before public launch (owner)
 - [ ] Decide preview-vs-prod Supabase environment strategy before the next
       schema change ships (docs/TD.md § Deployment)
-- [ ] ⚠️ **Legal: Terms of Service, Privacy Policy, Accessibility Statement**
+- [ ] (now docs/LAUNCH.md §3) ⚠️ **Legal: Terms of Service, Privacy Policy, Accessibility Statement**
       — first drafts written (docs/legal/), NOT legal advice. Owner still
       needs to: (1) fill in business name/contact email/governing-law
       placeholders, (2) have an actual lawyer review before public launch

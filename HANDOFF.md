@@ -5,7 +5,36 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ---
 
-## 2026-07-13 (latest) — Progression graphs, PWA install, pre-OAuth explainer, Hebrew-first locale
+## 2026-12-31 (latest) — The revamp: RepUp becomes a personal trainer
+
+**TL;DR**: on branch `claude/determined-noether-8r5ivx`, not merged. Nothing is
+live yet: the owner starts at docs/LAUNCH.md step 1 (**code first, then
+migrations 0018 → 0019 → 0020**).
+
+- **Security**: the old rules let any signed-in user befriend anyone, forge
+  streaks and badges, accept their own requests and list all users. Fixed in
+  0018 + server-only writes; `npm run test:security` keeps it that way.
+- **New**: guests, coach with reasons and three voices, fuel, home-gym gear, 3D
+  figures with the common mistakes acted out, share cards, front page, legal
+  pages (EN+HE), data download, delete account, offline page, all exercises in
+  Hebrew.
+- **Design**: glisse glass, rules in STYLE.md §4.
+- **Apps**: `ios/`, `android/`, built by GitHub.
+
+**Tested**: unit, security, and a new person's whole first day in English and
+Hebrew against a local Supabase, with accessibility scans.
+**Not tested**: real Google sign-in, linking a guest to Google, friends and the
+live feed with real accounts, web push delivery, a real phone.
+
+**Gotchas**
+- New database columns are read with `select("*")` so the code runs before the
+  migrations.
+- `web-push` must be imported as `import * as webpush`.
+- RepUp's Supabase and Vercel projects were not reachable from this session.
+
+---
+
+## 2026-07-13 — Progression graphs, PWA install, pre-OAuth explainer, Hebrew-first locale
 
 **TL;DR**: 4 owner asks shipped ✓ | progression charts on Stats ✓ | PWA
 manifest+icons ✓ | animated Google-handoff explainer ✓ | Hebrew locale

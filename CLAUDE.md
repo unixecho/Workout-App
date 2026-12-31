@@ -4,13 +4,14 @@ Persistent instructions for any Claude Code session on this repo.
 
 ## What this is
 
-**RepUp** — a social fitness SaaS. A planner that turns goals into weekly
-training plans, guides every rep with animated demos, and drives retention
-with streaks, badges, and friends.
+**RepUp** — a personal trainer in an app (website, iPhone, Android). It turns
+goals into weekly plans for the place you train, shows every exercise in 3D,
+suggests the next weight, tracks fuel, nags you to keep going, and shares wins
+with friends. No account needed to start.
 
 ## Stack
 
-- **Next.js** (React) deployed on **Vercel**
+- **Next.js** (React) deployed on **Vercel**; **Capacitor** shells in `ios/`, `android/`
 - **Supabase**: Postgres, Auth, Row Level Security, Realtime
 
 ## v1 scope — locked decisions
@@ -18,6 +19,8 @@ with streaks, badges, and friends.
 - **Social IN v1**: friends + activity visibility. **Leaderboards → v1.5.**
 - **Plan generation is RULE-BASED in v1**: deterministic templates, no AI/LLM
   calls at runtime. AI-generated plans via the Anthropic API are **v2**.
+- **Guests in v1**: people start without an account and link one later.
+- **Video form check is later**; the 3D mistakes are ready for it (FD §14.7).
 - **No payments / monetization in v1** — fully free.
 
 Do not re-open these without the product owner explicitly asking.
@@ -57,5 +60,10 @@ Do not re-open these without the product owner explicitly asking.
   making product or architecture decisions; update them when decisions
   change.** They are living documents and the single source of truth.
 - docs/TD.md stays a skeleton until docs/FD.md is complete and approved.
+- Before pushing: `npm run typecheck && npm run lint && npm test && npm run test:security`,
+  and `npm run test:e2e` for anything people see (needs `qa/stack.sh up`).
+- Never trust the browser with streaks, badges, friendships or finished
+  workouts: server only, see docs/TD.md, last section.
+- What is left for the owner to launch: [docs/LAUNCH.md](docs/LAUNCH.md).
 - Update [HANDOFF.md](HANDOFF.md) at the end of every working session.
 - Keep [TODO.md](TODO.md) current as items complete or appear.

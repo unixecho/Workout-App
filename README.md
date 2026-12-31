@@ -1,18 +1,20 @@
 # RepUp
 
-**A social fitness planner that turns your goals into weekly training plans, guides every rep with animated demos, and keeps you going with streaks, badges, and friends.**
+**A personal trainer in your pocket: plans for the place you train, every exercise in 3D, the next weight suggested, fuel tracked, and a coach that won't let you quit.** Website, iPhone and Android.
 
 ## Stack
 
-- **Next.js** (React) — app framework
-- **Supabase** — Postgres database, Auth, Realtime
-- **Vercel** — hosting & deployment
+Next.js on Vercel · Supabase (database, sign-in, realtime) · Capacitor (iPhone and Android apps) · three.js (3D) · glisse (glass)
 
-## Status
+## Run it
 
-**Pre-MVP — functional design in progress.**
+```bash
+npm ci
+cp .env.local.example .env.local   # fill in, or: qa/stack.sh up for a local throwaway backend
+npm run dev
+```
 
-No application code yet. The functional design ([docs/FD.md](docs/FD.md)) is being completed screen by screen before any code is written. The technical design ([docs/TD.md](docs/TD.md)) follows once the FD is signed off.
+Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:security`, `npm run test:e2e`.
 
 ## How this repo operates
 
@@ -24,7 +26,8 @@ Key documents:
 | --- | --- |
 | [CLAUDE.md](CLAUDE.md) | Persistent instructions for every assistant session |
 | [docs/FD.md](docs/FD.md) | Functional design — screens, flows, states (living doc) |
-| [docs/TD.md](docs/TD.md) | Technical design — schema, auth, APIs (locked until FD approved) |
+| [docs/TD.md](docs/TD.md) | Technical design — schema, auth, APIs |
+| [docs/LAUNCH.md](docs/LAUNCH.md) | What the owner does to go live and into the stores |
 | [STYLE.md](STYLE.md) | Design system extracted from the reference prototype |
 | [TODO.md](TODO.md) | Current work queue |
 | [HANDOFF.md](HANDOFF.md) | Session-to-session context handoff |

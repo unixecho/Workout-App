@@ -256,3 +256,47 @@ corrected silently if the server disagrees.
 - **Open owner decision carried over from [TODO.md](../TODO.md)**: Supabase
   project region is permanent once chosen — needs a deliberate pick (closest
   to expected user base) before the project is created, not defaulted.
+
+---
+
+## Revision 2026-12-31 (wins over anything above)
+
+**Who may write what.** Members write their own profile fields, plans, sets,
+weigh-ins and fuel. Friendships, streaks, badges, feed and finishing a workout
+are written only by the server with the service key, after it has checked the
+caller (`src/lib/server/guard.ts`). Table rights are granted one by one
+(0018); a new table is closed until a migration opens it. Every action
+validates its input with zod and is rate limited in the database.
+`npm run test:security` builds the database from the migrations, checks these
+rules and tries the attacks.
+
+**Pages.** Strict Content-Security-Policy with a nonce per request
+(`src/lib/server/csp.ts`, `src/proxy.ts`), other headers in `next.config.ts`.
+
+**Guests.** Supabase anonymous users, created at the end of set-up.
+`linkIdentity` turns the same user into a member, so no data moves.
+`purge_stale` deletes old guests.
+
+**Coach.** One pure rule engine, `src/lib/coach/nudges.ts`, feeds the Today
+card, the apps' local reminders (`src/lib/reminders.ts`) and web push
+(`/api/cron/nudges`, called every 15 minutes by pg_cron from 0020).
+Weights and reps: `progression.ts`. Plans: `src/lib/plan`.
+
+**3D.** `src/lib/figure3d`: `moves.ts` (poses per exercise and per mistake, as
+data), `solver.ts` (joints), `scene.ts` (three.js, loaded only when shown,
+one frame when motion is reduced). Tests check limb lengths, floor and
+hand/foot targets for all exercises.
+
+**Languages.** Exercise names and texts in Hebrew: `src/lib/i18n/exercises.he.ts`,
+applied on the server; the database stays English.
+
+**Apps.** Capacitor shells in `ios/` and `android/` that load the live site
+(`capacitor.config.ts`). Native parts sit behind `src/lib/native.ts`. A web
+deploy updates the apps; a store release is needed only for native changes.
+Sign-in runs in the system browser and returns to `com.repup.app://auth/callback`.
+Icons: `scripts/icons.mjs`.
+
+**Checks.** GitHub runs types, lint, unit, security, audit and build on every
+push (`ci.yml`), and compiles both apps when they change (`mobile.yml`).
+`tests/e2e/run.mjs` walks a new person's first day in both languages against a
+throwaway local Supabase (`qa/stack.sh`), with an accessibility scan per screen.

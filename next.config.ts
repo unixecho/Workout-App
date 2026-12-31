@@ -27,7 +27,6 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: securityHeaders },
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Service-Worker-Allowed", value: "/" }] },
-      { source: "/.well-known/:file*", headers: [{ key: "Content-Type", value: "application/json" }] },
     ];
   },
 };

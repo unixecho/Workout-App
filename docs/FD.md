@@ -557,6 +557,55 @@ binding for every screen.
 
 ---
 
+## 14. The personal trainer (2026-12-31) ✅
+
+RepUp replaces the trainer at the gym. Where an older section disagrees with
+this one, this one wins.
+
+### 14.1 Start without an account
+Front page → set-up → plan → first workout, with no sign-up. The person is a
+**guest**: everything is saved, on that device only. After the first workout,
+and from Today and Profile, RepUp offers Google (and Apple, once on). The
+account keeps all history. Guests have no friends or feed. Guests unused for
+60 days are deleted. Visitors can also read the exercise library.
+
+### 14.2 Where you train
+No equipment · park · basic · full gym, plus which gear a home gym has
+(dumbbells, barbell, bench, pull-up bar, kettlebell, bands, cable). A plan
+never contains an exercise the place, the gear or a stated limitation rules
+out. Every session has four main exercises; thin days fill up from neighbouring
+muscles.
+
+### 14.3 It learns
+By rules, no AI (locked v1 decision). For every exercise the coach looks at the
+last sets and the "how did it feel?" answer and suggests today's weight and
+reps, with the reason in one line. Exercises swapped away show up less in the
+next plan; ones finished show up more.
+
+### 14.4 It nags
+Three voices: gentle, coach, relentless. A daily limit per voice (training 1, 3 or 5; fuel 2, 4 or 8), never in quiet hours, and none about training once today's workout is done. Reasons, in order:
+unfinished workout, workout due, streak at risk, missed days, fuel behind.
+The person's own "why" is quoted back to them. In the apps these are local
+reminders; on the web, push messages.
+
+### 14.5 Fuel
+Water and protein to start with; whey, creatine, amino acids, vitamins,
+calories or anything custom can be added. One tap logs, one undoes. Targets
+start from body weight and can be changed. Not medical advice, and it says so.
+
+### 14.6 3D technique
+Every exercise is a 3D figure the person can turn, with **Right** and **Common
+mistake** side by side: the mistake is performed, the body part marked and the
+fix written out.
+
+### 14.7 Later: form check by video (not built)
+Film a set; get told which of the listed mistakes happened. Everything it needs
+from today exists: the same named mistakes per exercise and the ideal joint
+angles in `src/lib/figure3d`. Preferred: pose detection on the phone, so video
+never leaves it. Needs a decision on cost and privacy first.
+
+---
+
 ## Appendix A — product knobs (✅ all confirmed by owner, 2026-07-08)
 
 1. **Streak credit requires full completion** of non-optional exercises

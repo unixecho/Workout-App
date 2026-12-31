@@ -36,7 +36,7 @@
   "devDependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/assets": "^4.0.0",
-    "@capacitor/cli": "^8.7.2",
+    "@capacitor/cli": "^9.2.1",
     "@capacitor/ios": "^9.2.1",
     "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^20",

@@ -45,7 +45,7 @@ const save = async (source, size, file) => {
 };
 await save(svg, 1024, "icon-only.png");
 await save(svg.replace(/<g id="glyph"[\s\S]*<\/g>/, ""), 1024, "icon-background.png");
-await save(glyphOnly(0.62), 1024, "icon-foreground.png");
+await save(glyphOnly(0.85), 1024, "icon-foreground.png");
 const splash = glyphOnly(0.2).replace("</defs>", '</defs><rect width="512" height="512" fill="#0a0d12"/>');
 await save(splash, 2732, "splash.png");
 await save(splash, 2732, "splash-dark.png");
