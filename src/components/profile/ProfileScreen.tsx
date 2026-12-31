@@ -19,7 +19,7 @@ import { setLocale } from "@/lib/i18n/actions";
 import { useI18n } from "@/lib/i18n/client";
 import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } from "@/lib/reminders";
 import { LEVELS, type Level } from "@/lib/plan/level";
-import { heightText, weightText, type UnitPref } from "@/lib/units";
+import { heightText, weightText, type UnitPref, inchRows, poundRows } from "@/lib/units";
 import { useRun } from "@/lib/use-run";
 import { cleanHandle } from "@/lib/handle";
 import { LIMITATIONS, TONES, type Tone } from "@/lib/validation";
@@ -191,8 +191,8 @@ export function ProfileScreen(p: Props) {
 
       <Sheet open={panel === "body"} onClose={close} title={s.bodyStats}>
         <StatSlider label={s.age} value={d.age} min={13} max={90} format={(v) => `${v} ${s.yrs}`} onChange={(age) => set({ age })} />
-        <StatSlider label={s.height} value={d.height} min={120} max={220} format={(v) => heightText(v, unit, s.cm)} onChange={(height) => set({ height })} />
-        <StatSlider label={s.weight} value={d.weight} min={35} max={200} step={0.5} format={(v) => weightText(v, unit, t)} onChange={(weight) => set({ weight })} />
+        <StatSlider label={s.height} value={d.height} min={120} max={220} format={(v) => heightText(v, unit, s.cm)} options={unit === "imperial" ? inchRows(120, 220) : undefined} onChange={(height) => set({ height })} />
+        <StatSlider label={s.weight} value={d.weight} min={35} max={200} step={0.5} format={(v) => weightText(v, unit, t)} options={unit === "imperial" ? poundRows(35, 200) : undefined} onChange={(weight) => set({ weight })} />
         <SaveButton busy={busy} onClick={() => save(() => updateBodyStats(d.age, Math.round(d.height), d.weight))} />
       </Sheet>
 

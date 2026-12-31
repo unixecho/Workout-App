@@ -16,7 +16,7 @@ import { useI18n } from "@/lib/i18n/client";
 import { tapFeedback } from "@/lib/native";
 import { generateWeek, type Equipment, type Goal } from "@/lib/plan/generate";
 import { LEVELS, type Level } from "@/lib/plan/level";
-import { heightText, weightText, type UnitPref } from "@/lib/units";
+import { heightText, weightText, type UnitPref, inchRows, poundRows } from "@/lib/units";
 import { useRun } from "@/lib/use-run";
 import { LIMITATIONS, type Gear } from "@/lib/validation";
 import { HandleField } from "./HandleField";
@@ -125,11 +125,11 @@ export function OnboardingFlow({ account, name }: { account: "none" | "guest" | 
           <div className="gl-surf">
             <Seg label={t.profile.units} value={d.unit} onChange={(unit) => set({ unit })} items={[{ value: "metric", label: t.profile.metric }, { value: "imperial", label: t.profile.imperial }]} />
             <StatSlider label={t.profile.age} value={d.age} min={13} max={90} format={(v) => `${v} ${t.profile.yrs}`} onChange={(age) => set({ age })} />
-            <StatSlider label={t.profile.height} value={d.height} min={120} max={220} format={(v) => heightText(v, d.unit, t.profile.cm)} onChange={(height) => set({ height })} />
-            <StatSlider label={t.profile.weight} value={d.weight} min={35} max={200} step={0.5} format={(v) => weightText(v, d.unit, t)} onChange={(weight) => set({ weight })} />
+            <StatSlider label={t.profile.height} value={d.height} min={120} max={220} format={(v) => heightText(v, d.unit, t.profile.cm)} options={d.unit === "imperial" ? inchRows(120, 220) : undefined} onChange={(height) => set({ height })} />
+            <StatSlider label={t.profile.weight} value={d.weight} min={35} max={200} step={0.5} format={(v) => weightText(v, d.unit, t)} options={d.unit === "imperial" ? poundRows(35, 200) : undefined} onChange={(weight) => set({ weight })} />
             {wantsTarget && (d.target === null
               ? <button type="button" className="gl-btn gl-btn--wide" style={{ marginTop: 12 }} onClick={() => set({ target: Math.max(lowest, Math.round(d.weight * (d.goal === "lose_weight" ? 0.93 : 1.04))) })}><Icon name="target" size={18} />{o.addTarget}</button>
-              : <StatSlider label={o.targetLabel} value={Math.max(lowest, d.target)} min={lowest} max={200} step={0.5} format={(v) => weightText(v, d.unit, t)} onChange={(target) => set({ target })} />)}
+              : <StatSlider label={o.targetLabel} value={Math.max(lowest, d.target)} min={lowest} max={200} step={0.5} format={(v) => weightText(v, d.unit, t)} options={d.unit === "imperial" ? poundRows(lowest, 200) : undefined} onChange={(target) => set({ target })} />)}
           </div>
         )}
         {step === "you" && (

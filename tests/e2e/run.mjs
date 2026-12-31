@@ -63,6 +63,21 @@ async function run(browser, lang) {
     const picks = page.locator(".pick");
     if (await picks.count()) await picks.first().click(); // build muscle, full gym
     await look(`setup-${i + 1}`);
+    const number = page.locator(".stat-value").last();
+    if (await number.count()) {
+      // The filled part starts where the thumb starts: on the right in Hebrew.
+      const fill = await page.locator(".stat-slider").first().evaluate((el) => el.style.getPropertyValue("--track-fill"));
+      assert.match(fill, lang === "he" ? /to left/ : /to right/, "slider fill direction");
+      const before = await number.innerText();
+      await number.click();
+      const wheel = page.getByRole("spinbutton");
+      await wheel.press("ArrowDown");
+      await page.waitForTimeout(700);
+      await look("wheel");
+      await page.getByRole("dialog").locator(".gl-btn--main").click();
+      await wheel.waitFor({ state: "detached" });
+      assert.notEqual(await number.innerText(), before, "the wheel changes the number");
+    }
     if (await button(w.go).count()) break;
     await next.click();
   }
