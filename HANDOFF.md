@@ -5,7 +5,30 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ---
 
-## 2026-12-31 (latest) — A real phone app, and plans for every level
+## 2026-12-31 (latest) — Moving to a new database; checks planned, not built
+
+**TL;DR**: the old Supabase project is probably deleted. The owner wants a new
+one, in the EU, in another Supabase account, set up through their Chrome.
+Stopped halfway on purpose; the next session continues from this list.
+
+- **Hebrew font: chosen, not wired in.** Heebo (Hebrew letters only, 11 KB) lies
+  in `src/app/fonts/`. To do: `@font-face` with a Hebrew `unicode-range` in
+  `globals.css`, first in the font stack; no negative letter-spacing in RTL;
+  the share card (`src/lib/share.ts`, wait for the font before drawing);
+  STYLE.md §2; new store pictures (`scripts/store-shots.mjs`, which names its
+  own Hebrew font too).
+- **Checks: designed, nothing written.** `/api/health`; an error log table
+  (migration 0022, server only, personal data removed, old rows deleted);
+  hourly live smoke test; daily full regression with one automatic retest;
+  a check after every deploy; one GitHub issue as the alarm.
+- **Known gaps**: the library shows "nothing here" instead of an error when the
+  database is down. Migrations are only tested without Supabase's automatic
+  table grants; test them with those on as well.
+- `qa/stack.sh` needs Linux with Docker and PostgreSQL 16.
+
+---
+
+## 2026-12-31 — A real phone app, and plans for every level
 
 **TL;DR**: merged to `main` and live on Vercel (owner's ok, 2026-12-31).
 **Blocked: the live Supabase project does not answer** (every read fails after
