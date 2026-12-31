@@ -580,7 +580,7 @@ muscles.
 By rules, no AI (locked v1 decision). For every exercise the coach looks at the
 last sets and the "how did it feel?" answer and suggests today's weight and
 reps, with the reason in one line. Exercises swapped away show up less in the
-next plan; ones finished show up more.
+next plan; ones the person swaps in or adds show up more.
 
 ### 14.4 It nags
 Three voices: gentle, coach, relentless. A daily limit per voice (training 1, 3 or 5; fuel 2, 4 or 8), never in quiet hours, and none about training once today's workout is done. Reasons, in order:

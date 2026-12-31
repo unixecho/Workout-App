@@ -22,9 +22,9 @@ migrations 0018 → 0019 → 0020**).
 - **Apps**: `ios/`, `android/`, built by GitHub.
 
 **Tested**: unit, security, and a new person's whole first day in English and
-Hebrew against a local Supabase, with accessibility scans.
-**Not tested**: real Google sign-in, linking a guest to Google, friends and the
-live feed with real accounts, web push delivery, a real phone.
+Hebrew against a local Supabase, with accessibility scans; friends between two members (request, feed, bump, poke, block).
+**Not tested**: real Google sign-in, linking a guest to Google, the feed
+updating live without a refresh, web push delivery, a real phone.
 
 **Gotchas**
 - New database columns are read with `select("*")` so the code runs before the

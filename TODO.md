@@ -3,9 +3,8 @@
 ## Now (2026-12-31)
 
 - [ ] ✋ **Owner: docs/LAUNCH.md, top to bottom.** Step 1 closes real holes.
-- [ ] After step 1: walk through the live site signed in with Google (friends,
-      pokes and the live feed have not been tested against a real Supabase
-      since the revamp)
+- [ ] After step 1: walk through the live site signed in with Google: guest →
+      Google keeps the history, and a friend's workout appears live
 - [ ] First install on a real iPhone and Android phone: sign-in return,
       reminders, back button, notch spacing
 - [ ] A trainer reviews exercise texts (Hebrew!) and 3D mistakes

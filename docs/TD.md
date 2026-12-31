@@ -299,4 +299,5 @@ Icons: `scripts/icons.mjs`.
 **Checks.** GitHub runs types, lint, unit, security, audit and build on every
 push (`ci.yml`), and compiles both apps when they change (`mobile.yml`).
 `tests/e2e/run.mjs` walks a new person's first day in both languages against a
-throwaway local Supabase (`qa/stack.sh`), with an accessibility scan per screen.
+throwaway local Supabase (`qa/stack.sh`), with an accessibility scan per screen;
+`tests/e2e/friends.mjs` does the same for two friends.
