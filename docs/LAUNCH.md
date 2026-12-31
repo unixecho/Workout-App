@@ -25,10 +25,13 @@ Nothing uses it today.
 
 ## 2. Google sign-in
 
-The new return address is saved in Google Cloud (project RepUp, client RepUp).
-Left, because it is a secret:
+The owner deleted the old Google client (2026-12-31). The new one needs type
+**Web application**, name RepUp, and one redirect address:
+`https://tnrtegvwcbdrqeawzdvl.supabase.co/auth/v1/callback`. No iOS or Android
+client: the apps sign in through the phone's browser and use this one too.
+Left, because it shows a secret:
 
-1. Google Cloud → Google Auth Platform → Clients → RepUp → **Add secret**, copy it.
+1. Google Cloud → Google Auth Platform → Clients → **Create**, copy ID and secret.
 2. Supabase → Authentication → Sign In / Providers → Google: switch it on, paste
    the client ID and the secret, Save.
 3. Google Auth Platform → Audience says **Testing**: only the listed test users
