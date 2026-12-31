@@ -6,7 +6,7 @@
  *
  *   qa/stack.sh up            a throwaway Supabase on this machine
  *   npm run build && npm start -- -p 3100
- *   npm run test:e2e          SHOTS=folder keeps screenshots
+ *   npm run test:e2e          SHOTS=folder keeps screenshots; BROWSER_CHANNEL=chrome uses the installed Chrome
  */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -153,7 +153,7 @@ async function run(browser, lang) {
   return problems;
 }
 
-const browser = await playwright.chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const browser = await playwright.chromium.launch({ channel: process.env.BROWSER_CHANNEL, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const langs = process.argv[2] ? [process.argv[2]] : ["en", "he"];
 const results = await Promise.allSettled(langs.map((l) => run(browser, l).catch(async (e) => {
   if (SHOTS) for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${SHOTS}/failed-${l}.png` }).catch(() => undefined);

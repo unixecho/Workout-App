@@ -7,14 +7,12 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ## 2026-12-31 (latest) — New database, checks and alarm built
 
-**TL;DR**: new Supabase project `tnrtegvwcbdrqeawzdvl` (Frankfurt) is ready with
-0001 → 0022. **The live site is not connected to it yet:** the owner runs
-`node scripts/connect-live.mjs` once (docs/LAUNCH.md step 1), because it moves
-secret keys. Until then the site has no data and the alarm issue stays open.
+**TL;DR**: the live site runs on the new Supabase project `tnrtegvwcbdrqeawzdvl`
+(Frankfurt, 0001 → 0022). All 21 live checks pass and the alarm issue closed
+itself.
 
-- **Next**: after that, start as a guest on the live site, get a plan, do a
-  workout, delete that person; run `npm run test:live`. Google sign-in needs its
-  secret (LAUNCH step 2) and is in "Testing" mode.
+- **Next**: the owner signs in with Google (guest → Google keeps the history).
+  The Google app is still in "Testing" mode: only listed test users get in.
 - **Built**: Heebo for Hebrew everywhere, new store pictures, `/api/health`,
   hourly and daily runs, alarm issue, error log (docs/TD.md, end).
 - **Security review, fixed**: no limit on rows a member could add through the
@@ -22,15 +20,15 @@ secret keys. Until then the site has no data and the alarm issue stays open.
   for the apps; e-mail sign-up was open though unused; the library hid errors.
 - **Advisor**: 28 warnings are intended (guests; five functions that only answer
   for the caller).
-- **Not tested**: the live site with its database, Google sign-in, web push, a
-  real phone, the TestFlight upload.
-- **Half done**: the Supabase integration is installed in Vercel for `repup` only,
-  but Supabase refused the one-time code, so it sets nothing. To retry, remove it
-  first (the owner must agree: removing accepts Supabase's terms), then install at
-  vercel.com/integrations/supabase/new and link it to `repup`. This replaces
-  `connect-live.mjs` except for the VAPID keys.
+- **Not tested**: signing in with Google to the end, web push, a real phone, the
+  TestFlight upload.
+- **Leftover**: an empty Supabase integration is installed in Vercel for `repup`.
+  It sets nothing and isn't needed; the owner may remove it.
 - **Sliders**: fill follows the reading direction; tapping the number opens
   `NumberWheel`.
+- **Gotcha**: `connect-live.mjs` uses Vercel CLI 59.4.0 on purpose. The newest
+  one needs a new `vercel login` on this PC, and `vercel api --input` is broken
+  in 59.4.0. `NEXT_PUBLIC_…` values can't be stored as secrets in Vercel.
 - **Gotcha**: Supabase CLI calls hang when run in parallel. The owner's main
   checkout holds old uncommitted work; leave it alone.
 

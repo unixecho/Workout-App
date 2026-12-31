@@ -2,12 +2,9 @@
 
 ## Now (2026-12-31)
 
-- [ ] ✋ **Owner: run `node scripts/connect-live.mjs`** (docs/LAUNCH.md step 1).
-      The live site has no data until then.
-- [ ] ✋ Owner: Google secret into Supabase (docs/LAUNCH.md step 2)
-- [ ] Then: live guest test, `npm run test:live`, alarm issue closes itself
-- [ ] After step 1: walk through the live site signed in with Google: guest →
-      Google keeps the history, and a friend's workout appears live
+- [ ] ✋ Owner: sign in with Google on the live site: guest → Google keeps the
+      history, and a friend's workout appears live
+- [ ] ✋ Owner: publish the Google app (docs/LAUNCH.md step 2)
 - [ ] First install on a real iPhone and Android phone: sign-in return,
       reminders, back button, notch spacing
 - [ ] A trainer reviews exercise texts (Hebrew!) and 3D mistakes
@@ -16,6 +13,7 @@
 
 ## Done (2026-12-31) — database, checks
 
+- [x] Live site connected to the new database, Google client in place
 - [x] New Supabase project with all migrations and sign-in settings
 - [x] Hebrew font on every surface, new store pictures
 - [x] Health check, hourly and daily runs, error log, alarm issue

@@ -3,17 +3,15 @@
 Everything here needs an account, a payment or a decision only the owner can
 make. In order. ✋ = nothing works for real users until it is done.
 
-## 1. Connect the live site to the new database ✋
+## 1. Connect the live site to the new database: done
 
 Done on 2026-12-31: a new Supabase project (`tnrtegvwcbdrqeawzdvl`, Frankfurt,
 free) with migrations 0001 → 0022, guest sign-in, account linking, the return
 addresses and the address for reminders.
 
-**Left, because it moves secret keys:** on the PC, run
-`node scripts/connect-live.mjs` in this repository (after `npm ci`) and approve
-the Vercel sign-in. It reads the keys from the signed-in Supabase tool, makes
-the reminder (VAPID) keys, stores all seven values in the Vercel project `repup`
-and redeploys. It shows no keys. `--dry` only checks, and changes nothing.
+**Connected on 2026-12-31** with `node scripts/connect-live.mjs`: all seven
+values are in the Vercel project `repup`. Run it again if the database keys ever
+change. It shows no keys and keeps the reminder keys. `--dry` only checks.
 
 Return addresses in Supabase → Authentication → URL Configuration: the live
 address + `/auth/callback`, `com.repup.app://auth/callback`, and
@@ -25,18 +23,14 @@ Nothing uses it today.
 
 ## 2. Google sign-in
 
-The owner deleted the old Google client (2026-12-31). The new one needs type
-**Web application**, name RepUp, and one redirect address:
-`https://tnrtegvwcbdrqeawzdvl.supabase.co/auth/v1/callback`. No iOS or Android
-client: the apps sign in through the phone's browser and use this one too.
-Left, because it shows a secret:
+The new Google client (type **Web application**) and its secret are in Supabase
+since 2026-12-31. No iOS or Android client: the apps sign in through the phone's
+browser and use this one too. Its one redirect address:
+`https://tnrtegvwcbdrqeawzdvl.supabase.co/auth/v1/callback`.
 
-1. Google Cloud → Google Auth Platform → Clients → **Create**, copy ID and secret.
-2. Supabase → Authentication → Sign In / Providers → Google: switch it on, paste
-   the client ID and the secret, Save.
-3. Google Auth Platform → Audience says **Testing**: only the listed test users
-   can sign in. To open it to everyone, complete the Branding page, then press
-   **Publish app**.
+**Left:** Google Auth Platform → Audience says **Testing**, so only the listed
+test users can sign in. To open it to everyone, complete the Branding page, then
+press **Publish app**.
 
 ## 3. Legal
 
@@ -110,7 +104,7 @@ Vercel; the download buttons appear by themselves.
 
 ## 6. Before many people arrive
 
-- Google sign-in: publish it (step 2.3).
+- Google sign-in: publish it (step 2).
 - The alarm: watch the repository on GitHub (Watch → Custom → Issues) to get an
   e-mail. GitHub stops the hourly and daily runs after 60 days without a commit;
   the Actions page then shows a button to turn them on again.
