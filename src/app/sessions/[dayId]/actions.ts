@@ -1,73 +1,50 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
 import { estimateMinutes } from "@/lib/plan/exercises";
+import { learn } from "@/lib/plan/build";
+import { ActionError, check, parse, requireUser } from "@/lib/server/guard";
+import * as v from "@/lib/validation";
+import type { z } from "zod";
 
-export interface DoseUpdate {
-  id: string;
-  order_index: number;
-  sets: number;
-  reps_min: number | null;
-  reps_max: number | null;
-  seconds: number | null;
-  rest_seconds: number;
-}
+export type DoseUpdate = z.input<typeof v.doseUpdates>[number];
 
-export async function saveSession(
-  planDayId: string,
-  title: string,
-  updates: DoseUpdate[],
-  removedIds: string[],
-) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not signed in");
+export async function saveSession(planDayId: string, title: string, updates: DoseUpdate[], removedIds: string[]) {
+  const { supabase, user } = await requireUser();
+  const day = parse(v.uuid, planDayId);
+  const name = parse(v.sessionTitle, title);
+  const doses = parse(v.doseUpdates, updates);
+  const removed = parse(v.uuids, removedIds);
 
-  if (removedIds.length) {
-    await supabase.from("session_exercises").delete().in("id", removedIds);
+  // Every statement is also pinned to this day: an id from elsewhere matches nothing.
+  if (removed.length) {
+    const { data: gone, error } = await supabase.from("session_exercises").delete().eq("plan_day_id", day).in("id", removed).select("exercise_id");
+    check(error, "remove exercises");
+    await Promise.all((gone ?? []).map((g) => learn(supabase, user.id, g.exercise_id, -1)));
   }
-  for (const u of updates) {
-    await supabase
-      .from("session_exercises")
-      .update({ order_index: u.order_index, sets: u.sets, reps_min: u.reps_min, reps_max: u.reps_max, seconds: u.seconds, rest_seconds: u.rest_seconds })
-      .eq("id", u.id);
-  }
+  const saved = await Promise.all(doses.map(({ id, ...dose }) => supabase.from("session_exercises").update(dose).eq("id", id).eq("plan_day_id", day)));
+  for (const r of saved) check(r.error, "save doses");
 
-  const { data: rows } = await supabase
-    .from("session_exercises")
-    .select("dose_type, sets, reps_max, seconds, rest_seconds")
-    .eq("plan_day_id", planDayId);
-
-  await supabase
-    .from("plan_days")
-    .update({ session_title: title, est_duration_min: estimateMinutes(rows ?? []) })
-    .eq("id", planDayId);
-
-  revalidatePath("/plan");
-  revalidatePath("/today");
-  revalidatePath(`/sessions/${planDayId}`);
+  const { data: rows } = await supabase.from("session_exercises").select("dose_type, sets, reps_max, seconds, rest_seconds").eq("plan_day_id", day);
+  const { data: done, error } = await supabase.from("plan_days").update({ session_title: name, est_duration_min: estimateMinutes(rows ?? []) }).eq("id", day).select("id");
+  check(error, "save session");
+  if (!done?.length) throw new ActionError("forbidden");
+  for (const p of ["/plan", "/today", `/sessions/${day}`]) revalidatePath(p);
 }
 
 /**
- * Swap the exercise behind a session row (used for warm-ups — FD §4). Only the
- * `exercise_id` changes; the dose (sets/seconds/rest) is kept. RLS scopes the
- * update to the owner's plan.
+ * Swap the exercise behind a session row, keeping its dose. The coach takes
+ * the hint: the old one is chosen less often from now on, the new one more.
  */
 export async function swapExercise(sessionExerciseId: string, newExerciseId: string) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not signed in");
-
-  await supabase
-    .from("session_exercises")
-    .update({ exercise_id: newExerciseId })
-    .eq("id", sessionExerciseId);
-
+  const { supabase, user } = await requireUser();
+  const row = parse(v.uuid, sessionExerciseId);
+  const next = parse(v.uuid, newExerciseId);
+  const { data: before } = await supabase.from("session_exercises").select("exercise_id").eq("id", row).maybeSingle();
+  if (!before) throw new ActionError("forbidden");
+  const { error } = await supabase.from("session_exercises").update({ exercise_id: next }).eq("id", row);
+  check(error, "swap exercise");
+  if (before.exercise_id !== next) await Promise.all([learn(supabase, user.id, before.exercise_id, -1), learn(supabase, user.id, next, 1)]);
   revalidatePath("/plan");
   revalidatePath("/today");
 }

@@ -1,42 +1,41 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { requireProfile } from "@/lib/data";
-import { adaptationNote, type ExerciseRow } from "@/lib/plan/exercises";
+import { cache } from "react";
 import { LibraryDetail } from "@/components/library/LibraryDetail";
+import { getViewer } from "@/lib/data";
+import { getI18n } from "@/lib/i18n/server";
+import { adaptationNote, type ExerciseRow } from "@/lib/plan/exercises";
+import { uuid } from "@/lib/validation";
 
-export default async function LibraryDetailPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ pick?: string }>;
-}) {
-  const { slug } = await params;
-  const { pick } = await searchParams;
-  const { supabase, profile } = await requireProfile();
+const getExercise = cache(async (slug: string) => {
+  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return null;
+  const { supabase } = await getViewer();
+  return (await supabase.from("exercises").select("*").eq("slug", slug).maybeSingle()).data;
+});
 
-  const { data: ex } = await supabase
-    .from("exercises")
-    .select("id, slug, name, muscle_groups, equipment, difficulty, demo_keyframes, form_cues, common_mistakes, adaptations")
-    .eq("slug", slug)
-    .single();
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const [{ slug }, { t }] = await Promise.all([params, getI18n()]);
+  const ex = await getExercise(slug);
+  if (!ex) return {};
+  return { title: t.library.exerciseTitle(ex.name), description: t.library.exerciseDescription(ex.name), alternates: { canonical: `/library/${slug}` } };
+}
+
+export default async function LibraryDetailPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ pick?: string }> }) {
+  const [{ slug }, { pick }, { profile }] = await Promise.all([params, searchParams, getViewer()]);
+  const ex = await getExercise(slug);
   if (!ex) notFound();
-
-  const note = adaptationNote(ex as unknown as ExerciseRow, profile.limitations ?? []);
-
+  const day = uuid.safeParse(pick);
   return (
     <LibraryDetail
       exercise={{
-        id: ex.id,
-        name: ex.name,
-        muscles: ex.muscle_groups,
-        equipment: ex.equipment,
-        difficulty: ex.difficulty,
-        pattern: (ex.demo_keyframes as { pattern?: string })?.pattern ?? "squat",
-        formCues: ex.form_cues,
+        id: ex.id, slug: ex.slug, name: ex.name, muscles: ex.muscle_groups, equipment: ex.equipment, difficulty: ex.difficulty,
+        pattern: (ex.demo_keyframes as { pattern?: string } | null)?.pattern ?? "squat",
+        cues: String(ex.form_cues ?? "").split(";").map((s) => s.trim()).filter(Boolean),
         mistakes: ex.common_mistakes ?? [],
-        adaptation: note,
+        adaptation: adaptationNote(ex as unknown as ExerciseRow, profile?.limitations ?? []),
       }}
-      pickDayId={pick ?? null}
+      pickDayId={profile && day.success ? day.data : null}
+      visitor={!profile}
     />
   );
 }

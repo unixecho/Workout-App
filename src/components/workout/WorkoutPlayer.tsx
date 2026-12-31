@@ -1,20 +1,32 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { ExerciseDemo } from "@/components/ExerciseDemo";
-import { ProgressRing } from "@/components/ProgressRing";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Glass } from "glisse";
+import { completeWorkout, ensureWorkoutLog, rateWorkout, setExerciseLogged, type WorkoutResult } from "@/app/workout/[dayId]/actions";
+import { Exercise3D } from "@/components/Exercise3D";
+import { GlassHeader } from "@/components/glass/Header";
+import { Icon } from "@/components/glass/Icon";
+import { toast } from "@/components/glass/controls";
+import { Sheet } from "@/components/Sheet";
+import type { Suggestion } from "@/lib/coach/progression";
 import { useI18n } from "@/lib/i18n/client";
+import { formatDate, formatNumber } from "@/lib/i18n/format";
 import { isRtl } from "@/lib/i18n";
-import { completeWorkout, ensureWorkoutLog, setExerciseLogged } from "@/app/workout/[dayId]/actions";
+import { tapFeedback } from "@/lib/native";
+import { drawCard, shareImage } from "@/lib/share";
+import { showWeight, toKg, unitLabel, weightStep, weightText, type UnitPref } from "@/lib/units";
+import { SaveProgress } from "@/components/guest/SaveProgress";
 
 export interface PlayerExercise {
   id: string;
   exerciseId: string;
+  slug: string;
   name: string;
   pattern: string;
+  muscles: string[];
   formCue: string | null;
-  watchFor: string | null;
+  mistakes: string[];
   adaptation: string | null;
   isWarmup: boolean;
   isCooldown: boolean;
@@ -24,746 +36,402 @@ export interface PlayerExercise {
   repsMin: number | null;
   repsMax: number | null;
   seconds: number | null;
+  restSeconds: number;
+  weighted: boolean;
+  suggestion: Suggestion | null; // null for warm-ups and cool-downs
   done: boolean;
-  equipment: string; // for weight input visibility
 }
-
-interface Props {
-  dayId: string;
-  planName: string;
-  title: string;
-  subtitle: string;
-  exercises: PlayerExercise[];
-  existingLogId: string | null;
-}
-
-const EASE = "cubic-bezier(.4,0,.2,1)";
-
-/** One completed set as stored in exercise_logs.sets_completed (migration 0015). */
+/** One finished set, as stored in exercise_logs.sets_completed. Weight in kg. */
 export type SetEntry = { reps?: number; seconds?: number; weight?: number };
 
-export function WorkoutPlayer({ dayId, planName, title, subtitle, exercises, existingLogId }: Props) {
+interface Props { dayId: string; title: string; subtitle: string; exercises: PlayerExercise[]; existingLogId: string | null; unit: UnitPref; isGuest: boolean }
+
+export function WorkoutPlayer({ dayId, title, subtitle, exercises, existingLogId, unit, isGuest }: Props) {
   const router = useRouter();
-  const [done, setDone] = useState<Set<string>>(new Set(exercises.filter((e) => e.done).map((e) => e.id)));
-  const [openId, setOpenId] = useState<string | null>(exercises.find((e) => !e.done)?.id ?? null);
-  const [reps, setReps] = useState<Record<string, { rep: number; set: number }>>({});
-  const [weights, setWeights] = useState<Record<string, number>>({});
-  const [setLogs, setSetLogs] = useState<Record<string, SetEntry[]>>({});
-  // Mirror of setLogs that updates synchronously: the final set of an
-  // exercise is logged in the same tick that marks it complete, and the
-  // transition callback would otherwise read the pre-log state.
-  const setLogsRef = useRef<Record<string, SetEntry[]>>({});
   const { t } = useI18n();
-  const [celebrate, setCelebrate] = useState<null | { badges: { key: string; name: string; description: string }[]; reps: number; minutes: number; exercises: number }>(null);
-  const [, startTransition] = useTransition();
-  const logIdRef = useRef<string | null>(existingLogId);
-  const startedAtRef = useRef(Date.now());
+  const [done, setDone] = useState<Set<string>>(() => new Set(exercises.filter((e) => e.done).map((e) => e.id)));
+  const [openId, setOpenId] = useState<string | null>(() => exercises.find((e) => !e.done)?.id ?? null);
+  const [sets, setSets] = useState<Record<string, SetEntry[]>>({});
+  const [weights, setWeights] = useState<Record<string, number | null>>({});
+  const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [result, setResult] = useState<WorkoutResult | null>(null);
+  const logId = useRef<string | null>(existingLogId);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  // ── Checkpoint: a refresh, a crash or a phone call never loses a set.
+  const storageKey = `repup-checkpoint-${dayId}`;
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null") as { done?: string[]; weights?: Record<string, number>; setLogs?: Record<string, SetEntry[]> } | null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage exists only in the browser
+      if (saved?.setLogs) setSets(saved.setLogs);
+      if (saved?.weights) setWeights(saved.weights);
+    } catch { /* unreadable: start clean */ }
+    setRestored(true);
+  }, [storageKey]);
+  useEffect(() => {
+    if (!restored || result) return;
+    try { localStorage.setItem(storageKey, JSON.stringify({ done: [...done], weights, setLogs: sets })); } catch { /* storage full */ }
+  }, [restored, result, done, weights, sets, storageKey]);
+
+  // ── The screen stays on while training.
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    const ask = () => { if (!document.hidden) navigator.wakeLock?.request("screen").then((l) => { lock = l; }).catch(() => undefined); };
+    ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => { document.removeEventListener("visibilitychange", ask); void lock?.release().catch(() => undefined); };
+  }, []);
+
+  /** Server writes run one after another, so a finish never overtakes a set. */
+  const enqueue = useCallback((job: () => Promise<void>, undo?: () => void) => {
+    const next = queue.current.then(job).catch(() => { undo?.(); toast(t.common.failed, "bad"); });
+    queue.current = next;
+    return next;
+  }, [t]);
+  const getLogId = async () => (logId.current ??= await ensureWorkoutLog(dayId));
 
   const required = exercises.filter((e) => !e.isOptional);
   const doneCount = required.filter((e) => done.has(e.id)).length;
+  const left = required.length - doneCount;
 
-  // ---- Checkpoints: survive refresh / accidental close --------------------
-  const storageKey = `repup-checkpoint-${dayId}`;
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as {
-        done?: string[];
-        reps?: Record<string, { rep: number; set: number }>;
-        weights?: Record<string, number>;
-        setLogs?: Record<string, SetEntry[]>;
-      };
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists client-side; reading it in the initializer would break SSR hydration
-      if (saved.reps) setReps((p) => ({ ...saved.reps, ...p }));
-      if (saved.weights) setWeights((p) => ({ ...saved.weights, ...p }));
-      if (saved.setLogs) {
-        setLogsRef.current = { ...saved.setLogs, ...setLogsRef.current };
-        setSetLogs(setLogsRef.current);
-      }
-      if (saved.done?.length) {
-        setDone((prev) => {
-          const next = new Set(prev);
-          for (const id of saved.done!) if (exercises.some((e) => e.id === id)) next.add(id);
-          return next;
-        });
-      }
-    } catch {
-      /* corrupt checkpoint — ignore */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ done: Array.from(done), reps, weights, setLogs }));
-    } catch {
-      /* storage full/unavailable — non-fatal */
-    }
-  }, [done, reps, weights, setLogs, storageKey]);
+  const weightOf = (e: PlayerExercise) => (e.id in weights ? weights[e.id] : (e.suggestion?.weight ?? null));
+  const repsOf = (e: PlayerExercise) => e.suggestion?.reps ?? e.repsMin ?? e.repsMax ?? 10;
 
-  async function getLogId(): Promise<string> {
-    if (!logIdRef.current) logIdRef.current = await ensureWorkoutLog(dayId);
-    return logIdRef.current;
-  }
-
-  /** Record the actual result of one finished set (reps or seconds + weight). */
-  function logSet(exId: string, setIdx: number, entry: SetEntry) {
-    const arr = [...(setLogsRef.current[exId] ?? [])];
-    arr[setIdx] = entry;
-    setLogsRef.current = { ...setLogsRef.current, [exId]: arr };
-    setSetLogs(setLogsRef.current);
-  }
-
-  // Actual reps where the user tracked them, target reps as the fallback
-  // (e.g. "Mark Complete" without stepping through sets).
-  const totalRepsLogged = (doneSet: Set<string>) =>
-    exercises.reduce((acc, e) => {
-      if (!doneSet.has(e.id) || e.doseType !== "reps") return acc;
-      const logged = setLogsRef.current[e.id] ?? [];
-      let sum = 0;
-      for (let i = 0; i < e.sets; i++) sum += logged[i]?.reps ?? e.repsMax ?? 10;
-      return acc + sum;
-    }, 0);
-
-  function toggleDone(e: PlayerExercise) {
-    const marking = !done.has(e.id);
-    const next = new Set(done);
-    if (marking) next.add(e.id);
-    else next.delete(e.id);
-    setDone(next); // optimistic
-
-    startTransition(async () => {
-      const logId = await getLogId();
-      const weight = weights[e.id] ?? undefined;
-      const logged = setLogsRef.current[e.id] ?? [];
-      const setsCompleted = Array.from({ length: e.sets }, (_, i) => {
-        const actual = logged[i];
-        if (actual && (actual.reps != null || actual.seconds != null)) {
-          return weight != null && actual.weight == null ? { ...actual, weight } : actual;
-        }
-        const base = e.doseType === "reps" ? { reps: e.repsMax ?? 10 } : { seconds: e.seconds ?? 30 };
-        return weight != null ? { ...base, weight } : base;
-      });
-      await setExerciseLogged(logId, e.exerciseId, marking, setsCompleted);
-
-      const allDone = required.every((r) => (r.id === e.id ? marking : next.has(r.id)));
-      if (marking && allDone) {
-        const now = new Date();
-        const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-        const totalReps = totalRepsLogged(next);
-        const res = await completeWorkout(logId, localDate, now.getHours(), totalReps);
-        try {
-          localStorage.removeItem(storageKey); // workout finished — clear checkpoint
-        } catch {}
-        setCelebrate({
-          badges: res.newBadges,
-          reps: totalReps,
-          minutes: Math.max(1, Math.round((Date.now() - startedAtRef.current) / 60000)),
-          exercises: required.length,
-        });
-      }
-    });
-
-    if (marking) {
-      // Auto-advance the accordion to the next unfinished row
-      const after = exercises.filter((x) => x.id !== e.id && !next.has(x.id));
-      setOpenId(after[0]?.id ?? null);
+  function setComplete(e: PlayerExercise, value: boolean, entries: SetEntry[]) {
+    setDone((d) => { const n = new Set(d); if (value) n.add(e.id); else n.delete(e.id); return n; });
+    void enqueue(async () => { await setExerciseLogged(await getLogId(), e.exerciseId, value, entries); },
+      () => setDone((d) => { const n = new Set(d); if (value) n.delete(e.id); else n.add(e.id); return n; }));
+    if (value) {
+      tapFeedback("success");
+      const at = exercises.findIndex((x) => x.id === e.id);
+      const next = [...exercises.slice(at + 1), ...exercises.slice(0, at)].find((x) => !done.has(x.id));
+      setOpenId(next?.id ?? null);
     }
   }
-
-  return (
-    <div style={{ minHeight: "100dvh" }}>
-      {/* Sticky header */}
-      <div
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 20,
-          padding: "calc(var(--safe-top) + 12px) 20px 18px",
-          background: "linear-gradient(180deg, rgba(10,13,18,0.96) 55%, rgba(10,13,18,0.55) 82%, transparent)",
-          backdropFilter: "blur(14px)",
-          WebkitBackdropFilter: "blur(14px)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <button onClick={() => router.push("/today")} aria-label={t.player.closeAria} style={roundHeaderBtn()}>
-            ✕
-          </button>
-        </div>
-        <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--blue)" }}>{planName}</div>
-        <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.02em", marginTop: 4 }}>{title}</div>
-        <div style={{ fontSize: 15, fontWeight: 500, color: "var(--ink-dim)", marginTop: 2 }}>{subtitle}</div>
-      </div>
-
-      <div style={{ padding: "4px 16px calc(var(--safe-bottom) + 44px)" }}>
-        {/* Progress block */}
-        <div style={{ background: "var(--card)", border: "1px solid var(--card-border)", borderRadius: 16, padding: 16, display: "flex", alignItems: "center", gap: 16 }}>
-          <ProgressRing done={doneCount} total={required.length} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--blue)" }}>{t.player.todaysSession}</div>
-            <div style={{ fontSize: 17, fontWeight: 700, marginTop: 3, fontVariantNumeric: "tabular-nums" }}>
-              {t.player.doneOf(doneCount, required.length)}
-            </div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-dim)", marginTop: 2 }}>{t.player.tempoHint}</div>
-          </div>
-        </div>
-
-        {/* Accordion list */}
-        <div style={{ background: "var(--card)", border: "1px solid var(--card-border)", borderRadius: 16, overflow: "hidden", marginTop: 16 }}>
-          {exercises.map((e, i) => (
-            <ExerciseRow
-              key={e.id}
-              e={e}
-              first={i === 0}
-              open={openId === e.id}
-              isDone={done.has(e.id)}
-              repState={reps[e.id] ?? { rep: 0, set: 1 }}
-              weight={weights[e.id]}
-              logged={setLogs[e.id] ?? []}
-              onToggleOpen={() => setOpenId(openId === e.id ? null : e.id)}
-              onRep={(rep, set) => setReps((p) => ({ ...p, [e.id]: { rep, set } }))}
-              onWeight={(w) =>
-                setWeights((p) => {
-                  const n = { ...p };
-                  if (w == null) delete n[e.id];
-                  else n[e.id] = w;
-                  return n;
-                })
-              }
-              onLogSet={(setIdx, entry) => logSet(e.id, setIdx, entry)}
-              onComplete={() => toggleDone(e)}
-              onAutoComplete={() => {
-                if (!done.has(e.id)) toggleDone(e);
-              }}
-            />
-          ))}
-        </div>
-
-        <div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 500, color: "var(--ink-faint)", marginTop: 18, padding: "0 20px" }}>
-          {t.player.safetyNote}
-        </div>
-      </div>
-
-      {/* Completion celebration — fades the whole session out to the plan */}
-      {celebrate && <Celebration data={celebrate} onDone={() => router.push("/plan")} />}
-    </div>
-  );
-}
-
-function ExerciseRow({
-  e,
-  first,
-  open,
-  isDone,
-  repState,
-  weight,
-  logged,
-  onToggleOpen,
-  onRep,
-  onWeight,
-  onLogSet,
-  onComplete,
-  onAutoComplete,
-}: {
-  e: PlayerExercise;
-  first: boolean;
-  open: boolean;
-  isDone: boolean;
-  repState: { rep: number; set: number };
-  weight: number | undefined;
-  logged: SetEntry[];
-  onToggleOpen: () => void;
-  onRep: (rep: number, set: number) => void;
-  onWeight: (w: number | null) => void;
-  onLogSet: (setIdx: number, entry: SetEntry) => void;
-  onComplete: () => void;
-  onAutoComplete: () => void;
-}) {
-  const { locale, t } = useI18n();
-  const meta =
-    (e.isWarmup ? t.editor.warmupPrefix : e.isCooldown ? t.editor.cooldownPrefix : "") +
-    (e.doseType === "time" ? `${e.sets} × ${e.seconds}${t.player.secondsSuffix}` : `${e.sets} × ${e.repsMin}–${e.repsMax}`) +
-    (e.isOptional ? t.player.optionalSuffix : "");
-
-  return (
-    <div style={{ borderTop: first ? "none" : "1px solid var(--hairline)" }}>
-      <button onClick={onToggleOpen} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "start", padding: "14px 16px" }}>
-        <div
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 10,
-            background: isDone ? "rgba(48,209,88,0.16)" : e.isWarmup || e.isCooldown ? "rgba(255,159,10,0.14)" : "rgba(61,139,253,0.14)",
-            color: isDone ? "var(--green)" : e.isWarmup || e.isCooldown ? "var(--amber)" : "var(--blue)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 13,
-            fontWeight: 700,
-            flexShrink: 0,
-          }}
-        >
-          {isDone ? "✓" : e.name.slice(0, 1)}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", color: isDone ? "var(--ink-dim)" : "var(--ink)" }}>{e.name}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink-dim)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{meta}</div>
-        </div>
-        <span style={{ color: "var(--ink-faint)", fontSize: 18, display: "inline-block", transition: "transform .3s cubic-bezier(.4,0,.2,1)", transform: open ? "rotate(90deg)" : isRtl(locale) ? "scaleX(-1)" : "none" }}>›</span>
-      </button>
-
-      <div style={{ display: "grid", gridTemplateRows: open ? "1fr" : "0fr", transition: `grid-template-rows .35s ${EASE}` }}>
-        <div style={{ overflow: "hidden" }}>
-          <div style={{ padding: "0 16px 16px", display: "flex", flexDirection: "column", gap: 12, opacity: open ? 1 : 0, transition: "opacity .3s ease" }}>
-            <ExerciseDemo pattern={e.pattern} animate={open} caption={e.formCue ? undefined : undefined} />
-            {e.doseType === "reps" ? (
-              <RepTracker sets={e.sets} target={e.repsMax ?? 10} state={repState} isDone={isDone} weight={weight} logged={logged} equipment={e.equipment} onChange={onRep} onWeight={onWeight} onLogSet={onLogSet} onFinishAll={onAutoComplete} />
-            ) : (
-              <Timer seconds={e.seconds ?? 30} sets={e.sets} state={repState} isDone={isDone} weight={weight} equipment={e.equipment} onChange={onRep} onWeight={onWeight} onLogSet={onLogSet} onFinishAll={onAutoComplete} />
-            )}
-            {e.formCue && (
-              <div style={infoBlock("blue")}>
-                <b style={{ color: "var(--blue)" }}>{t.player.form}</b>
-                {e.formCue}
-              </div>
-            )}
-            {e.watchFor && (
-              <div style={infoBlock("amber")}>
-                <b style={{ color: "var(--amber)" }}>{t.player.watchFor}</b>
-                {e.watchFor}
-              </div>
-            )}
-            {e.adaptation && (
-              <div style={infoBlock("amber")}>
-                <b style={{ color: "var(--amber)" }}>{t.player.forYou}</b>
-                {e.adaptation}
-              </div>
-            )}
-            <button
-              onClick={onComplete}
-              style={{
-                width: "100%",
-                padding: 14,
-                borderRadius: 12,
-                fontSize: 15,
-                fontWeight: 700,
-                background: isDone ? "rgba(48,209,88,0.16)" : "var(--fill-resting)",
-                color: isDone ? "var(--green)" : "var(--ink)",
-                transition: "background .2s ease, color .2s ease, transform .15s ease",
-              }}
-            >
-              {isDone ? t.player.completed : t.player.markComplete}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SetDots({ sets, state, isDone, target }: { sets: number; state: { rep: number; set: number }; isDone: boolean; target?: number }) {
-  const dotColor = (i: number) => {
-    const n = i + 1;
-    // Green: exercise done, a past set, or the current (final) set just hit its target
-    if (isDone || n < state.set || (n === state.set && target != null && state.rep >= target)) return "var(--green)";
-    if (n === state.set) return "var(--blue)";
-    return "var(--ink-faint)";
-  };
-  return (
-    <div style={{ display: "flex", gap: 6 }}>
-      {Array.from({ length: sets }, (_, i) => (
-        <span key={i} style={{ width: 7, height: 7, borderRadius: 999, background: dotColor(i), transition: "background .2s ease" }} />
-      ))}
-    </div>
-  );
-}
-
-function RepTracker({
-  sets,
-  target,
-  state,
-  isDone,
-  weight,
-  logged,
-  equipment,
-  onChange,
-  onWeight,
-  onLogSet,
-  onFinishAll,
-}: {
-  sets: number;
-  target: number;
-  state: { rep: number; set: number };
-  isDone: boolean;
-  weight: number | undefined;
-  logged: SetEntry[];
-  equipment: string;
-  onChange: (rep: number, set: number) => void;
-  onWeight: (w: number | null) => void;
-  onLogSet: (setIdx: number, entry: SetEntry) => void;
-  onFinishAll: () => void;
-}) {
-  const { t } = useI18n();
-  // A set is logged the moment it ends — with the rep count it actually
-  // ended at and the weight in effect right then (so changing the weight
-  // between sets records a real per-set load, e.g. pyramid sets).
-  const logCurrentSet = (actualReps: number) =>
-    onLogSet(state.set - 1, weight != null ? { reps: actualReps, weight } : { reps: actualReps });
-
-  const inc = () => {
-    if (state.rep + 1 >= target && state.set >= sets) {
-      // Final rep of the final set: light the last dot and complete the exercise
-      onChange(target, sets);
-      if (state.rep + 1 === target) {
-        logCurrentSet(target);
-        onFinishAll();
-      }
+  function logSet(e: PlayerExercise, entry: SetEntry) {
+    const entries = [...(sets[e.id] ?? []), entry].slice(0, e.sets);
+    setSets((s) => ({ ...s, [e.id]: entries }));
+    tapFeedback();
+    if (entries.length >= e.sets) {
+      setRest(null);
+      setComplete(e, true, entries);
+    } else if (e.restSeconds > 0) setRest({ until: Date.now() + e.restSeconds * 1000, total: e.restSeconds });
+  }
+  function undoSet(e: PlayerExercise) {
+    setSets((s) => ({ ...s, [e.id]: (s[e.id] ?? []).slice(0, -1) }));
+    setRest(null);
+    if (done.has(e.id)) setComplete(e, false, []);
+  }
+  /** "Mark complete": sets that were not logged count as done to the target. */
+  function toggle(e: PlayerExercise) {
+    if (done.has(e.id)) {
+      setSets((s) => ({ ...s, [e.id]: [] }));
+      setComplete(e, false, []);
       return;
     }
-    if (state.rep + 1 > target) {
-      logCurrentSet(target);
-      onChange(0, state.set + 1);
-    } else onChange(state.rep + 1, state.set);
-  };
-  const dec = () => {
-    if (state.rep === 0) {
-      if (state.set > 1) onChange(target, state.set - 1);
-    } else onChange(state.rep - 1, state.set);
-  };
-  // Cut the set short at the current count: log the actual reps and move on.
-  const finishSetEarly = () => {
-    logCurrentSet(state.rep);
-    if (state.set >= sets) {
-      onChange(state.rep, sets);
-      onFinishAll();
-    } else onChange(0, state.set + 1);
-  };
-  const loggedReps = Array.from({ length: sets }, (_, i) => logged[i]?.reps).filter((r): r is number => r != null);
+    const weight = weightOf(e);
+    const target: SetEntry = e.doseType === "time" ? { seconds: e.seconds ?? 30 } : { reps: repsOf(e) };
+    const entries = Array.from({ length: e.sets }, (_, i) => sets[e.id]?.[i] ?? (weight && e.weighted ? { ...target, weight } : target));
+    setSets((s) => ({ ...s, [e.id]: entries }));
+    setRest(null);
+    setComplete(e, true, entries);
+  }
+
+  function finish() {
+    setAsking(false);
+    setFinishing(true);
+    setRest(null);
+    void enqueue(async () => {
+      const res = await completeWorkout(await getLogId());
+      try { localStorage.removeItem(storageKey); } catch { /* nothing to clear */ }
+      tapFeedback("success");
+      setResult(res);
+    }).then(() => setFinishing(false));
+  }
+
   return (
-    <div style={{ background: "var(--bg-elev)", borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-      <SetDots sets={sets} state={state} isDone={isDone} target={target} />
-      <div style={{ display: "flex", alignItems: "center", gap: 22 }} dir="ltr">
-        <RoundBtn label="−" tinted={false} onClick={dec} />
-        <div style={{ fontSize: 38, fontWeight: 800, fontVariantNumeric: "tabular-nums", minWidth: 96, textAlign: "center" }}>
-          {state.rep} <span style={{ color: "var(--ink-faint)", fontSize: 24 }}>/ {target}</span>
-        </div>
-        <RoundBtn label="+" tinted onClick={inc} />
+    <main className="gl-page gl-page--bare" style={{ paddingBottom: "calc(150px + var(--safe-bottom))" }}>
+      <GlassHeader title={title} eyebrow={subtitle} close="/today" actions={<span className="gl-pill gl-pill--accent" style={{ marginInlineEnd: 8 }} aria-label={t.player.doneOf(doneCount, required.length)}>{doneCount}/{required.length}</span>}>
+        <div className="wp-bar" aria-hidden><span style={{ transform: `scaleX(${required.length ? doneCount / required.length : 0})` }} /></div>
+      </GlassHeader>
+
+      <div className="gl-stack">
+        {exercises.map((e) => {
+          const open = openId === e.id;
+          const isDone = done.has(e.id);
+          const soft = e.isWarmup || e.isCooldown;
+          return (
+            <section key={e.id} className={`gl-surf gl-surf--flush${isDone ? " gl-surf--ok" : ""}`}>
+              <button type="button" className="gl-row" aria-expanded={open} aria-controls={`x-${e.id}`} onClick={() => setOpenId(open ? null : e.id)}>
+                <span className={`gl-chipicon${isDone ? " gl-chipicon--ok" : soft ? " gl-chipicon--warm" : ""}`}><Icon name={isDone ? "check" : soft ? "flame" : "dumbbell"} /></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 16.5, fontWeight: 700, letterSpacing: "-0.01em" }}>{e.name}</span>
+                  <span style={{ display: "block", fontSize: 13, color: "var(--ink-dim)", marginTop: 2 }}>
+                    {e.isWarmup ? t.editor.warmupPrefix : e.isCooldown ? t.editor.cooldownPrefix : ""}
+                    <bdi>{e.sets} × {e.doseType === "time" ? `${e.seconds}${t.player.secondsSuffix}` : `${e.repsMin}–${e.repsMax}`}</bdi>
+                    {e.isOptional ? t.player.optionalSuffix : ""}
+                  </span>
+                </span>
+                <span style={{ color: "var(--ink-faint)", transition: "transform .3s cubic-bezier(.32,.72,0,1)", transform: open ? "rotate(90deg)" : "none" }}><Icon name="next" size={18} flip={!open} /></span>
+              </button>
+              <div id={`x-${e.id}`} className="wp-fold" data-open={open || undefined} inert={!open}>
+                <div>
+                  {open && (
+                    <div className="wp-body">
+                      <Exercise3D slug={e.slug} pattern={e.pattern} name={e.name} muscles={e.muscles} mistakes={e.mistakes} />
+                      {e.suggestion && <Coaching e={e} unit={unit} />}
+                      {e.doseType === "reps" ? (
+                        <SetLogger e={e} isDone={isDone} logged={sets[e.id] ?? []} unit={unit} weight={weightOf(e)} startReps={repsOf(e)}
+                          onWeight={(kg) => setWeights((w) => ({ ...w, [e.id]: kg }))} onLog={(entry) => logSet(e, entry)} onUndo={() => undoSet(e)} />
+                      ) : (
+                        <SetTimer e={e} isDone={isDone} logged={sets[e.id] ?? []} onLog={(entry) => logSet(e, entry)} onUndo={() => undoSet(e)} />
+                      )}
+                      {e.adaptation && <div className="wp-note wp-note--warm"><Icon name="shield" size={18} /><span><b>{t.player.forYou}</b>{e.adaptation}</span></div>}
+                      {e.formCue && <div className="wp-note"><Icon name="target" size={18} /><span><b>{t.player.form}</b>{e.formCue}</span></div>}
+                      {e.mistakes.length > 0 && <div className="wp-note wp-note--warm"><Icon name="alert" size={18} /><span><b>{t.player.watchFor}</b><ul>{e.mistakes.map((m) => <li key={m}>{m}</li>)}</ul></span></div>}
+                      <button type="button" className={`gl-btn gl-btn--wide${isDone ? " gl-btn--ok" : ""}`} onClick={() => toggle(e)}>{isDone ? <><Icon name="undo" size={18} />{t.player.notDone}</> : <><Icon name="check" size={18} />{t.player.markComplete}</>}</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })}
+        <p className="gl-note" style={{ textAlign: "center", padding: "4px 18px" }}>{t.player.safetyNote}</p>
       </div>
-      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink-dim)", fontVariantNumeric: "tabular-nums" }}>
-        {t.player.setOf(state.set, sets)}
-        {loggedReps.length > 0 && (
-          <span style={{ color: "var(--ink-faint)" }}> · {t.player.loggedList(loggedReps.join(" · "))}</span>
-        )}
-      </div>
-      {!isDone && state.rep > 0 && state.rep < target && (
-        <button
-          onClick={finishSetEarly}
-          style={{
-            fontSize: 13,
-            fontWeight: 700,
-            color: "var(--blue)",
-            background: "rgba(61,139,253,0.12)",
-            borderRadius: 999,
-            padding: "7px 16px",
-            transition: "transform .15s ease, background .15s ease",
-          }}
-        >
-          {state.set >= sets ? t.player.finishAt(state.rep) : t.player.logSetAt(state.rep)}
+
+      <div className="wp-foot">
+        {rest && <RestTimer key={rest.until - rest.total} rest={rest} onMore={() => setRest((r) => r && { ...r, until: r.until + 15_000 })} onEnd={() => setRest(null)} />}
+        <button type="button" className={`gl-btn gl-btn--wide${left === 0 ? " gl-btn--main" : ""}`} disabled={finishing || done.size === 0} onClick={() => (left === 0 ? finish() : setAsking(true))}>
+          {finishing ? t.common.saving : t.player.finish}
         </button>
-      )}
-      {equipment !== "none" && (
-        <input
-          type="number"
-          placeholder={t.player.weightPlaceholder}
-          value={weight ?? ""}
-          onChange={(e) => {
-            const val = parseFloat(e.target.value);
-            onWeight(isNaN(val) ? null : val);
-          }}
-          style={{
-            width: "100%",
-            padding: "8px 12px",
-            borderRadius: 8,
-            border: "1px solid var(--card-border)",
-            background: "var(--bg)",
-            color: "var(--ink)",
-            fontSize: 14,
-            fontWeight: 500,
-            textAlign: "center",
-            marginTop: 4,
-          }}
-        />
-      )}
+      </div>
+
+      <Sheet open={asking} onClose={() => setAsking(false)} title={t.player.finishEarlyTitle}>
+        <p className="gl-note" style={{ marginTop: 0 }}>{t.player.finishEarlyBody(left)}</p>
+        <div style={{ display: "grid", gap: 10 }}>
+          <button type="button" className="gl-btn gl-btn--main" onClick={() => setAsking(false)}>{t.player.keepGoing}</button>
+          <button type="button" className="gl-btn" onClick={finish}>{t.player.finishAnyway}</button>
+        </div>
+      </Sheet>
+
+      {result && <Finished result={result} title={title} exercises={[...done].length} unit={unit} isGuest={isGuest} onRate={(n) => logId.current && void rateWorkout(logId.current, n).catch(() => undefined)} onDone={() => router.push("/today")} />}
+    </main>
+  );
+}
+
+/** What happened last time and what to try now, with the reason. */
+function Coaching({ e, unit }: { e: PlayerExercise; unit: UnitPref }) {
+  const { t, locale } = useI18n();
+  const s = e.suggestion!;
+  const show = (x: { weight: number | null; reps: number | null; seconds: number | null }) =>
+    [x.weight ? weightText(x.weight, unit, t) : null, x.reps ? `${x.reps} ${t.player.repsUnit}` : x.seconds ? `${x.seconds}${t.player.secondsSuffix}` : null].filter(Boolean).join(" × ");
+  return (
+    <div className="wp-note" style={{ alignItems: "flex-start" }}>
+      <Icon name="bolt" size={18} />
+      <span>
+        {s.last && <span style={{ display: "block", color: "var(--ink-dim)" }}>{t.player.lastTime(formatDate(locale, s.last.date, { day: "numeric", month: "short" }))} <bdi>{show(s.last)}</bdi></span>}
+        {s.last && <b style={{ display: "block", color: "var(--ink)", fontSize: 15.5 }}>{t.player.today} <bdi>{show(s)}</bdi></b>}
+        {t.player.reasons[s.reason === "first" && !e.weighted ? "first_bodyweight" : s.reason]}
+      </span>
     </div>
   );
 }
 
-function Timer({
-  seconds,
-  sets,
-  state,
-  isDone,
-  weight,
-  equipment,
-  onChange,
-  onWeight,
-  onLogSet,
-  onFinishAll,
-}: {
-  seconds: number;
-  sets: number;
-  state: { rep: number; set: number };
-  isDone: boolean;
-  weight: number | undefined;
-  equipment: string;
-  onChange: (rep: number, set: number) => void;
-  onWeight: (w: number | null) => void;
-  onLogSet: (setIdx: number, entry: SetEntry) => void;
-  onFinishAll: () => void;
+function SetChips({ e, logged, isDone, unit }: { e: PlayerExercise; logged: SetEntry[]; isDone: boolean; unit?: UnitPref }) {
+  const { t } = useI18n();
+  return (
+    <div className="wp-sets" role="list" aria-label={t.player.setOf(Math.min(logged.length + 1, e.sets), e.sets)}>
+      {Array.from({ length: e.sets }, (_, i) => {
+        const s = logged[i];
+        const text = s ? (s.seconds ? `${s.seconds}${t.player.secondsSuffix}` : s.weight && unit ? `${showWeight(s.weight, unit)}×${s.reps}` : `${s.reps}`) : `${i + 1}`;
+        return <span role="listitem" key={i} dir="ltr" className={`wp-set${s || isDone ? " wp-set--done" : i === logged.length ? " wp-set--now" : ""}`}>{s || isDone ? "✓ " : ""}{text}</span>;
+      })}
+    </div>
+  );
+}
+
+function SetLogger({ e, isDone, logged, unit, weight, startReps, onWeight, onLog, onUndo }: {
+  e: PlayerExercise; isDone: boolean; logged: SetEntry[]; unit: UnitPref; weight: number | null; startReps: number;
+  onWeight: (kg: number | null) => void; onLog: (entry: SetEntry) => void; onUndo: () => void;
 }) {
   const { t } = useI18n();
-  const [left, setLeft] = useState(seconds);
-  const [running, setRunning] = useState(false);
-  const endRef = useRef(0);
-
-  useEffect(() => {
-    if (!running) return;
-    const iv = setInterval(() => {
-      const remain = Math.max(0, Math.round((endRef.current - Date.now()) / 1000));
-      setLeft(remain);
-      if (remain === 0) {
-        setRunning(false);
-        onLogSet(state.set - 1, weight != null ? { seconds, weight } : { seconds });
-        if (state.set < sets) {
-          onChange(0, state.set + 1);
-          setLeft(seconds);
-        } else {
-          // Final set finished: complete the exercise
-          onFinishAll();
-        }
-      }
-    }, 250);
-    return () => clearInterval(iv);
-  }, [running, seconds, sets, state.set, weight, onChange, onLogSet, onFinishAll]);
-
+  const [reps, setReps] = useState(startReps);
+  // Typed text is kept as typed ("22." on the way to 22.5).
+  const [draft, setDraft] = useState<string | null>(null);
+  const step = weightStep(unit);
+  const shown = weight ? showWeight(weight, unit) : 0;
+  const nudge = (d: number) => { setDraft(null); tapFeedback(); const next = Math.max(0, Math.round((shown + d) / step) * step); onWeight(next > 0 ? toKg(next, unit) : null); };
   return (
-    <div style={{ background: "var(--bg-elev)", borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-      <SetDots sets={sets} state={state} isDone={isDone} />
-      <div style={{ fontSize: 38, fontWeight: 800, fontVariantNumeric: "tabular-nums" }} dir="ltr">{left}{t.player.secondsSuffix}</div>
-      <div style={{ display: "flex", gap: 10 }}>
-        <button
-          onClick={() => {
-            endRef.current = Date.now() + left * 1000;
-            setRunning(!running);
-          }}
-          style={{ borderRadius: 999, padding: "10px 22px", fontSize: 14, fontWeight: 700, background: "rgba(61,139,253,0.14)", color: "var(--blue)" }}
-        >
-          {running ? t.player.pause : t.player.startTimer}
-        </button>
-        <button
-          onClick={() => {
-            setRunning(false);
-            setLeft(seconds);
-          }}
-          style={{ borderRadius: 999, padding: "10px 22px", fontSize: 14, fontWeight: 700, background: "var(--fill-resting)", color: "var(--ink)" }}
-        >
-          {t.player.reset}
-        </button>
-      </div>
-      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink-dim)", fontVariantNumeric: "tabular-nums" }}>
-        {t.player.setOf(state.set, sets)}
-      </div>
-      {equipment !== "none" && (
-        <input
-          type="number"
-          placeholder={t.player.weightPlaceholder}
-          value={weight ?? ""}
-          onChange={(e) => {
-            const val = parseFloat(e.target.value);
-            onWeight(isNaN(val) ? null : val);
-          }}
-          style={{
-            width: "100%",
-            padding: "8px 12px",
-            borderRadius: 8,
-            border: "1px solid var(--card-border)",
-            background: "var(--bg)",
-            color: "var(--ink)",
-            fontSize: 14,
-            fontWeight: 500,
-            textAlign: "center",
-            marginTop: 4,
-          }}
-        />
+    <div style={{ display: "grid", gap: 12 }}>
+      <SetChips e={e} logged={logged} isDone={isDone} unit={unit} />
+      {!isDone && (
+        <>
+          {e.weighted && (
+            <div className="wp-step" dir="ltr">
+              <button type="button" aria-label={t.player.lessWeight} onClick={() => nudge(-step)}><Icon name="minus" /></button>
+              <label>
+                <input className="wp-num" inputMode="decimal" type="text" autoComplete="off" aria-label={t.player.weightIn(unitLabel(unit, t))} placeholder="0" value={draft ?? (shown || "")}
+                  onChange={(ev) => {
+                    const text = ev.target.value.replace(",", ".").replace(/[^\d.]/g, "").slice(0, 6);
+                    setDraft(text);
+                    const n = Number.parseFloat(text);
+                    onWeight(n > 0 ? Math.min(1000, toKg(n, unit)) : null);
+                  }}
+                  onBlur={() => setDraft(null)} />
+                <span className="wp-unit">{unitLabel(unit, t)}</span>
+              </label>
+              <button type="button" aria-label={t.player.moreWeight} onClick={() => nudge(step)}><Icon name="plus" /></button>
+            </div>
+          )}
+          <div className="wp-step" dir="ltr">
+            <button type="button" aria-label={t.player.fewerReps} onClick={() => { tapFeedback(); setReps((r) => Math.max(1, r - 1)); }}><Icon name="minus" /></button>
+            <div aria-live="polite"><span className="wp-num" style={{ display: "block" }}>{reps}</span><span className="wp-unit">{t.player.repsUnit}</span></div>
+            <button type="button" aria-label={t.player.moreReps} onClick={() => { tapFeedback(); setReps((r) => Math.min(200, r + 1)); }}><Icon name="plus" /></button>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            {logged.length > 0 && <button type="button" className="gl-btn" aria-label={t.player.undoSet} onClick={onUndo}><Icon name="undo" /></button>}
+            <button type="button" className="gl-btn gl-btn--main" style={{ flex: 1 }} onClick={() => onLog(e.weighted && weight ? { reps, weight } : { reps })}>{t.player.logSet(logged.length + 1, e.sets)}</button>
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-function Celebration({ data, onDone }: { data: { badges: { key: string; name: string; description: string }[]; reps: number; minutes: number; exercises: number }; onDone: () => void }) {
+function SetTimer({ e, isDone, logged, onLog, onUndo }: { e: PlayerExercise; isDone: boolean; logged: SetEntry[]; onLog: (entry: SetEntry) => void; onUndo: () => void }) {
   const { t } = useI18n();
-  const [shown, setShown] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const goal = e.suggestion?.seconds ?? e.seconds ?? 30;
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const [left, setLeft] = useState(goal);
+  const log = useRef(onLog);
+  useEffect(() => { log.current = onLog; });
   useEffect(() => {
-    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  function leave() {
-    if (leaving) return;
-    setLeaving(true);
-    // Let the fade-to-black play, then land on the plan
-    setTimeout(onDone, 600);
-  }
+    if (!endsAt) return;
+    const timer = window.setInterval(() => {
+      const now = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setLeft(now);
+      if (now === 0) {
+        setEndsAt(null);
+        setLeft(goal);
+        tapFeedback("success");
+        log.current({ seconds: goal });
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [endsAt, goal]);
+  const spent = goal - left;
+  const stop = () => { setEndsAt(null); setLeft(goal); if (spent > 0) onLog({ seconds: spent }); };
+  const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   return (
-    <div
-      onClick={leave}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 200,
-        background: leaving ? "var(--bg)" : "rgba(10,13,18,0.92)",
-        backdropFilter: "blur(10px)",
-        WebkitBackdropFilter: "blur(10px)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 28,
-        opacity: shown ? 1 : 0,
-        transition: "background .55s ease",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          width: "100%",
-          opacity: leaving ? 0 : shown ? 1 : 0,
-          transform: leaving ? "scale(0.96) translateY(-8px)" : "scale(1)",
-          transition: "opacity .5s ease, transform .55s cubic-bezier(.4,0,.2,1)",
-        }}
-      >
-      <div style={{ animation: shown ? "burstIn .7s cubic-bezier(.4,0,.2,1) both" : "none" }}>
-        <svg width={96} height={96} viewBox="0 0 64 64" style={{ transform: "rotate(-90deg)", filter: "drop-shadow(0 0 22px rgba(48,209,88,.45))" }}>
-          <circle cx={32} cy={32} r={28} fill="none" stroke="var(--hairline)" strokeWidth={6} />
-          <circle cx={32} cy={32} r={28} fill="none" stroke="var(--green)" strokeWidth={6} strokeLinecap="round" strokeDasharray={176} strokeDashoffset={0} />
-        </svg>
-      </div>
-      <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.02em", marginTop: 18 }}>{t.player.workoutComplete}</div>
-      {/* Summary tiles, staggered in */}
-      <div style={{ display: "flex", gap: 10, marginTop: 18, width: "100%", maxWidth: 340 }}>
-        {(
-          [
-            [String(data.exercises), t.player.tileExercises],
-            [String(data.minutes), t.player.tileMinutes],
-            ...(data.reps > 0 ? ([[String(data.reps), t.player.tileReps]] as const) : []),
-          ] as const
-        ).map(([num, label], i) => (
-          <div
-            key={label}
-            style={{
-              flex: 1,
-              background: "var(--card)",
-              border: "1px solid var(--card-border)",
-              borderRadius: 14,
-              padding: "12px 8px",
-              textAlign: "center",
-              opacity: shown ? 1 : 0,
-              transform: shown ? "translateY(0)" : "translateY(14px)",
-              transition: `opacity .45s ease ${250 + i * 120}ms, transform .5s cubic-bezier(.4,0,.2,1) ${250 + i * 120}ms`,
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{num}</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-dim)", marginTop: 2 }}>{label}</div>
+    <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
+      <SetChips e={e} logged={logged} isDone={isDone} />
+      {!isDone && (
+        <>
+          <div style={{ position: "relative", width: 150, height: 150, display: "grid", placeItems: "center" }}>
+            <svg viewBox="0 0 100 100" width={150} height={150} style={{ position: "absolute", transform: "rotate(-90deg)" }} aria-hidden>
+              <circle cx={50} cy={50} r={45} fill="none" stroke="rgba(255,255,255,.1)" strokeWidth={6} />
+              <circle cx={50} cy={50} r={45} fill="none" stroke="var(--green)" strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - left / goal} style={{ transition: "stroke-dashoffset .3s linear" }} />
+            </svg>
+            <span role="timer" dir="ltr" style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-.03em", fontVariantNumeric: "tabular-nums" }}>{mm}</span>
           </div>
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 22, width: "100%", maxWidth: 340 }}>
-        {data.badges.map((b, i) => (
-          <div
-            key={b.name}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 13,
-              background: "var(--card)",
-              border: "1px solid var(--card-border)",
-              borderRadius: 16,
-              padding: 14,
-              opacity: shown ? 1 : 0,
-              transform: shown ? "scale(1)" : "scale(0.85)",
-              transition: `opacity .45s ease ${400 + i * 150}ms, transform .45s cubic-bezier(.4,0,.2,1) ${400 + i * 150}ms`,
-            }}
-          >
-            <div style={{ width: 44, height: 44, borderRadius: 999, background: "rgba(48,209,88,0.16)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>🏅</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>{t.content.badges[b.key] ?? b.name}</div>
-              <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink-dim)" }}>{t.content.badgeDescriptions[b.key] ?? b.description}</div>
-            </div>
-            <span style={{ fontSize: 11, fontWeight: 800, color: "var(--green)", background: "rgba(48,209,88,0.16)", padding: "3px 8px", borderRadius: 999 }}>{t.player.newBadge}</span>
+          <div style={{ display: "flex", gap: 10, width: "100%" }}>
+            {logged.length > 0 && !endsAt && <button type="button" className="gl-btn" aria-label={t.player.undoSet} onClick={onUndo}><Icon name="undo" /></button>}
+            {endsAt ? (
+              <button type="button" className="gl-btn" style={{ flex: 1 }} onClick={stop}>{t.player.stopTimer}</button>
+            ) : (
+              <button type="button" className="gl-btn gl-btn--main" style={{ flex: 1 }} onClick={() => { tapFeedback(); setEndsAt(Date.now() + goal * 1000); }}><Icon name="play" size={18} />{t.player.startSet(logged.length + 1, e.sets)}</button>
+            )}
           </div>
-        ))}
-      </div>
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          leave();
-        }}
-        style={{ marginTop: 28, width: "100%", maxWidth: 340, padding: 15, borderRadius: 12, background: "var(--blue)", color: "#fff", fontSize: 15, fontWeight: 700 }}
-      >
-        {leaving ? "" : t.player.done}
-      </button>
-      </div>
-      <style>{`@keyframes burstIn { 0% { transform: scale(.55); opacity: 0; } 60% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1); } }`}</style>
+        </>
+      )}
     </div>
   );
 }
 
-function RoundBtn({ label, tinted, onClick }: { label: string; tinted: boolean; onClick: () => void }) {
+function RestTimer({ rest, onMore, onEnd }: { rest: { until: number; total: number }; onMore: () => void; onEnd: () => void }) {
+  const { t } = useI18n();
+  const [left, setLeft] = useState(rest.total);
+  const end = useRef(onEnd);
+  useEffect(() => { end.current = onEnd; });
+  useEffect(() => {
+    const tick = () => {
+      const now = Math.ceil((rest.until - Date.now()) / 1000);
+      setLeft(Math.max(0, now));
+      if (now <= 0) { tapFeedback("success"); end.current(); }
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [rest.until]);
   return (
-    <button
-      onClick={onClick}
-      style={{
-        width: 44,
-        height: 44,
-        borderRadius: 999,
-        background: tinted ? "rgba(61,139,253,0.18)" : "rgba(255,255,255,0.08)",
-        color: tinted ? "var(--blue)" : "var(--ink)",
-        fontSize: 22,
-        fontWeight: 600,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        transition: "transform .15s ease, background .15s ease",
-      }}
-    >
-      {label}
-    </button>
+    <Glass className="wp-rest gl-rise">
+      <span className="gl-note" style={{ fontWeight: 700 }}>{t.player.rest}</span>
+      <b role="timer" dir="ltr">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</b>
+      <span style={{ flex: 1 }} />
+      <button type="button" className="gl-btn gl-btn--small" dir="ltr" aria-label={t.player.moreRest} onClick={onMore}>+15{t.player.secondsSuffix}</button>
+      <button type="button" className="gl-btn gl-btn--small gl-btn--soft" onClick={onEnd}>{t.common.skip}</button>
+    </Glass>
   );
 }
 
-function roundHeaderBtn(): React.CSSProperties {
-  return {
-    width: 36,
-    height: 36,
-    borderRadius: 999,
-    background: "var(--fill-resting)",
-    color: "var(--ink)",
-    fontSize: 15,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  };
-}
-
-function infoBlock(tone: "blue" | "amber"): React.CSSProperties {
-  return {
-    background: tone === "blue" ? "rgba(61,139,253,0.10)" : "rgba(255,159,10,0.10)",
-    borderRadius: 12,
-    padding: "12px 14px",
-    fontSize: 14,
-    lineHeight: 1.5,
-    color: tone === "blue" ? "var(--blue-pastel)" : "var(--amber-pastel)",
-  };
+function Finished({ result, title, exercises, unit, isGuest, onRate, onDone }: { result: WorkoutResult; title: string; exercises: number; unit: UnitPref; isGuest: boolean; onRate: (n: 1 | 2 | 3) => void; onDone: () => void }) {
+  const { t, locale } = useI18n();
+  const [effort, setEffort] = useState<number | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    box.current?.focus({ preventScroll: true });
+    return () => { document.body.style.overflow = before; };
+  }, []);
+  const badges = result.newBadges.map((b) => ({ ...b, name: t.content.badges[b.key] ?? b.name, description: t.content.badgeDescriptions[b.key] ?? b.description }));
+  const tiles = [
+    { value: String(result.minutes), label: t.player.tileMinutes },
+    { value: String(exercises), label: t.player.tileExercises },
+    ...(result.reps ? [{ value: formatNumber(locale, result.reps), label: t.player.tileReps }] : []),
+    ...(result.volumeKg ? [{ value: formatNumber(locale, showWeight(result.volumeKg, unit)), label: t.player.tileVolume(unitLabel(unit, t)) }] : []),
+  ];
+  async function share() {
+    setSharing(true);
+    try {
+      const lines = [...(result.streak > 1 ? [`🔥 ${t.player.streakNow(result.streak)}`] : []), ...result.records.map((r) => `🏆 ${r.exercise} — ${weightText(r.weight, unit, t)}`), ...badges.map((b) => `🏅 ${b.name}`)];
+      const how = await shareImage(await drawCard({ headline: title, tiles, lines, footer: t.share.footer(window.location.host), rtl: isRtl(locale) }), t.share.text(title));
+      if (how === "saved") toast(t.share.saved, "ok");
+    } catch { toast(t.common.failed, "bad"); }
+    setSharing(false);
+  }
+  return (
+    <div className="wp-done" role="dialog" aria-modal="true" aria-labelledby="done-title" tabIndex={-1} ref={box}>
+      <div className="wp-done__in">
+        <div className="gl-rise" style={{ textAlign: "center" }}>
+          <span className="gl-chipicon gl-chipicon--ok" style={{ width: 84, height: 84, borderRadius: 99, margin: "0 auto 14px", boxShadow: "0 0 60px rgba(48,209,88,.45)" }}><Icon name="check" size={42} weight={2.6} /></span>
+          <h2 id="done-title" style={{ margin: 0, fontSize: 29, fontWeight: 800, letterSpacing: "-.03em" }}>{t.player.workoutComplete}</h2>
+          <p className="gl-note" style={{ margin: "4px 0 0", fontSize: 15 }}>{title}</p>
+        </div>
+        <div className="tiles gl-rise" style={{ animationDelay: ".08s" }}>{tiles.map((x) => <div className="tile" key={x.label}><b>{x.value}</b><span>{x.label}</span></div>)}</div>
+        {result.streak > 0 && <div className="gl-surf gl-surf--warm gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".14s" }}><span className="gl-chipicon gl-chipicon--warm"><Icon name="flame" /></span><span><b>{t.player.streakNow(result.streak)}</b>{result.frozeDays > 0 && <span className="gl-note" style={{ display: "block" }}>{t.player.frozeDays(result.frozeDays)}</span>}</span></div>}
+        {result.records.map((r) => <div key={r.exercise} className="gl-surf gl-surf--accent gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".2s" }}><span className="gl-chipicon"><Icon name="trophy" /></span><span style={{ flex: 1 }}><span className="gl-note" style={{ display: "block" }}>{t.player.newRecord}</span><b>{r.exercise}</b></span><b dir="ltr">{weightText(r.weight, unit, t)}</b></div>)}
+        {badges.map((b) => <div key={b.key} className="gl-surf gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".26s" }}><span className="gl-chipicon gl-chipicon--ok" aria-hidden>🏅</span><span style={{ flex: 1 }}><b>{b.name}</b><span className="gl-note" style={{ display: "block" }}>{b.description}</span></span><span className="gl-pill gl-pill--ok">{t.player.newBadge}</span></div>)}
+        <fieldset className="gl-surf gl-rise" style={{ border: 0, margin: 0, animationDelay: ".3s" }}>
+          <legend className="sr-only">{t.player.effortTitle}</legend>
+          <b aria-hidden>{t.player.effortTitle}</b>
+          <p className="gl-note" style={{ margin: "2px 0 10px" }}>{effort ? t.player.effortThanks : t.player.effortHint}</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+            {([1, 2, 3] as const).map((n) => <button key={n} type="button" className="gl-chip" style={{ paddingInline: 6 }} aria-pressed={effort === n} onClick={() => { setEffort(n); tapFeedback(); onRate(n); }}>{t.player.efforts[n - 1]}</button>)}
+          </div>
+        </fieldset>
+        {isGuest && <SaveProgress reason="workout" />}
+        <div style={{ display: "grid", gap: 10 }}>
+          <button type="button" className="gl-btn gl-btn--soft" disabled={sharing} onClick={share}><Icon name="share" size={19} />{t.share.button}</button>
+          <button type="button" className="gl-btn gl-btn--main" onClick={onDone}>{t.player.done}</button>
+        </div>
+      </div>
+    </div>
+  );
 }

@@ -1,58 +1,46 @@
-import { createClient } from "@/lib/supabase/server";
+import "server-only";
 import { redirect } from "next/navigation";
-
-/** Monday-based weekday index (0=Mon..6=Sun) for a local date. */
-export function mondayIndex(d: Date): number {
-  return (d.getDay() + 6) % 7;
-}
+import { cache } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSession } from "@/lib/server/guard";
+import type { Equipment } from "@/lib/plan/generate";
 
 export interface PlanDay {
   id: string;
-  day_of_week: number;
+  day_of_week: number; // 0 = Monday … 6 = Sunday
   is_rest_day: boolean;
   session_title: string | null;
   focus_muscles: string[];
   est_duration_min: number | null;
+  equipment?: Equipment | null;
 }
 
 /**
  * Auth + profile gate shared by every app screen: no session or unfinished
- * onboarding → back to /onboarding. Returns the Supabase client too so
- * pages don't create a second one.
+ * onboarding → back to /onboarding. Cached, so a layout and its page share it.
  */
-export async function requireProfile() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export const requireProfile = cache(async () => {
+  const { supabase, user } = await getSession();
   if (!user) redirect("/onboarding");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("user_id", user.id)
-    .single();
+  const { data: profile } = await supabase.from("profiles").select("*").eq("user_id", user.id).single();
   if (!profile?.handle) redirect("/onboarding");
+  return { supabase, user, profile, isGuest: user.is_anonymous === true };
+});
 
-  return { supabase, user, profile };
-}
+/** For pages open to everyone: the same data, or null for a visitor. */
+export const getViewer = cache(async () => {
+  const { supabase, user } = await getSession();
+  if (!user) return { supabase, profile: null };
+  const { data: profile } = await supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle();
+  return { supabase, profile: profile?.handle ? profile : null };
+});
 
-export async function getActivePlan(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
+export async function getActivePlan(supabase: SupabaseClient, userId: string) {
+  // plan_days(*) rather than a column list: works before and after a migration.
   const { data: plan } = await supabase
-    .from("plans")
-    .select("id, name, week_start_date, generated_at")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .single();
+    .from("plans").select("id, name, week_start_date, generated_at, plan_days(*)")
+    .eq("user_id", userId).eq("status", "active").order("generated_at", { ascending: false }).limit(1).maybeSingle();
   if (!plan) return null;
-
-  const { data: days } = await supabase
-    .from("plan_days")
-    .select("id, day_of_week, is_rest_day, session_title, focus_muscles, est_duration_min")
-    .eq("plan_id", plan.id)
-    .order("day_of_week");
-
-  return { ...plan, days: (days ?? []) as PlanDay[] };
+  const days = (plan.plan_days as PlanDay[]).sort((a, b) => a.day_of_week - b.day_of_week);
+  return { id: plan.id, name: plan.name, week_start_date: plan.week_start_date, generated_at: plan.generated_at, days };
 }

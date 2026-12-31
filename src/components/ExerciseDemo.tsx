@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 /**
  * The single shared exercise-demo component (STYLE.md §5 contract). Every
@@ -391,16 +391,14 @@ const SPLINES_HOLD = ".42 0 .58 1;0 0 1 1;.42 0 .58 1";
 const KEYTIMES_FLOW = "0;0.5;1";
 const SPLINES_FLOW = ".42 0 .58 1;.42 0 .58 1";
 
+const MOTION = "(prefers-reduced-motion: reduce)";
+function watchMotion(changed: () => void) {
+  const mq = window.matchMedia(MOTION);
+  mq.addEventListener("change", changed);
+  return () => mq.removeEventListener("change", changed);
+}
 function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(mq.matches);
-    const on = (e: MediaQueryListEvent) => setReduced(e.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return reduced;
+  return useSyncExternalStore(watchMotion, () => window.matchMedia(MOTION).matches, () => false);
 }
 
 export function ExerciseFigure({

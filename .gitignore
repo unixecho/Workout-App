@@ -54,3 +54,13 @@ next-env.d.ts
 
 # Supabase CLI local state
 /supabase/.temp/
+
+# App signing — never commit (losing or leaking these is a store-level problem)
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+key.properties
+google-services.json
+GoogleService-Info.plist

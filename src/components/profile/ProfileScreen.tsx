@@ -1,521 +1,228 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { Sheet } from "@/components/Sheet";
-import {
-  deleteAccount,
-  updateBodyStats,
-  updateNotificationPref,
-  updateTraining,
-  updateUnits,
-  updateVisibility,
-} from "@/app/(tabs)/profile/actions";
+import Link from "next/link";
+import { GetApp } from "@/components/GetApp";
+import { useEffect, useState, type ReactNode } from "react";
 import { regenerateWeek } from "@/app/(tabs)/plan/actions";
+import { unblockUser } from "@/app/(tabs)/friends/actions";
+import { deleteAccount, updateBodyStats, updateCoach, updateIdentity, updateNotificationPref, updateTraining, updateUnits, updateVisibility } from "@/app/(tabs)/profile/actions";
+import { GlassHeader } from "@/components/glass/Header";
+import { Icon, type IconName } from "@/components/glass/Icon";
+import { Seg, Toggle, toast } from "@/components/glass/controls";
+import { SaveProgress } from "@/components/guest/SaveProgress";
+import { Sheet } from "@/components/Sheet";
 import { StatSlider } from "@/components/StatSlider";
-import { useI18n } from "@/lib/i18n/client";
-import { weekdayDisplayOrder } from "@/lib/i18n";
+import { Choices, DayPicker, GearPicker, PlacePicker } from "@/components/training/pickers";
+import { signOut } from "@/lib/auth-client";
 import { setLocale } from "@/lib/i18n/actions";
+import { useI18n } from "@/lib/i18n/client";
+import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } from "@/lib/reminders";
+import { heightText, weightText, type UnitPref } from "@/lib/units";
+import { useRun } from "@/lib/use-run";
+import { cleanHandle } from "@/lib/handle";
+import { LIMITATIONS, TONES, type Tone } from "@/lib/validation";
 
-const LIMITATION_TAGS = ["Knee", "Shoulder", "Back", "Wrist", "Ankle", "Hip", "Elbow", "Neck"];
-const GOAL_KEYS = ["lose_weight", "build_muscle", "get_stronger", "endurance", "stay_healthy"];
+const GOALS = ["lose_weight", "build_muscle", "get_stronger", "endurance", "stay_healthy"];
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+type PrefKey = "workout_reminder_enabled" | "streak_risk_enabled" | "fuel_enabled" | "friend_activity_enabled" | "badge_earned_enabled";
+type Panel = null | "identity" | "body" | "goal" | "days" | "place" | "limits" | "tone" | "why" | "hours" | "blocked" | "delete";
 
 interface Props {
-  displayName: string;
-  handle: string;
-  email: string;
-  joined: string;
+  isGuest: boolean; displayName: string; handle: string; email: string; joined: string;
   stats: { streak: number; badges: number; workouts: number };
   body: { age: number | null; heightCm: number | null; weightKg: number | null };
-  unitPref: "metric" | "imperial";
-  goal: string;
-  weekdayAvailability: number[];
-  equipment: string;
-  limitations: string[];
-  notif: { reminder: boolean; friendActivity: boolean; badgeEarned: boolean };
-  visibility: "friends" | "private";
+  unit: UnitPref; goal: string; days: number[]; place: string; gear: string[]; limitations: string[];
+  coach: { tone: Tone; why: string; quietStart: number; quietEnd: number; reminderHour: number };
+  notif: Record<PrefKey, boolean>; visibility: "friends" | "private"; blocked: { id: string; name: string }[];
 }
 
-type EditSheet = null | "body" | "goal" | "availability" | "equipment" | "limitations";
-
 export function ProfileScreen(p: Props) {
-  const router = useRouter();
   const { locale, t } = useI18n();
+  const s = t.profile;
+  const [busy, run] = useRun();
+  const [panel, setPanel] = useState<Panel>(null);
   const [notif, setNotif] = useState(p.notif);
-  const [vis, setVis] = useState(p.visibility);
-  const [units, setUnits] = useState(p.unitPref);
-  const [sheet, setSheet] = useState<EditSheet>(null);
-  const [regenPrompt, setRegenPrompt] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [confirmText, setConfirmText] = useState("");
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  // Edit drafts (initialized when a sheet opens)
-  const [age, setAge] = useState(p.body.age ?? 28);
-  const [height, setHeight] = useState(p.body.heightCm ?? 178);
-  const [weight, setWeight] = useState(p.body.weightKg ?? 82);
-  const [goal, setGoal] = useState(p.goal);
-  const daysFromAvailability = (avail: number[]) => {
-    const w = [false, false, false, false, false, false, false];
-    avail.forEach((i) => (w[i] = true));
-    return w;
-  };
-  const [days, setDays] = useState<boolean[]>(() => daysFromAvailability(p.weekdayAvailability));
-  const [committedDays, setCommittedDays] = useState<boolean[]>(days);
-  const [confirmDiscardDays, setConfirmDiscardDays] = useState(false);
-  const daysDirty = days.some((v, i) => v !== committedDays[i]);
-  const closeAvailabilitySheet = () => {
-    if (daysDirty) setConfirmDiscardDays(true);
-    else setSheet(null);
-  };
-  const [equip, setEquip] = useState(p.equipment);
-  const [limits, setLimits] = useState<string[]>(p.limitations);
-
-  const initials = p.displayName
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
-  const signOut = async () => {
-    await createClient().auth.signOut();
-    router.push("/onboarding");
-    router.refresh();
-  };
-
-  /**
-   * Save a training-affecting change (FD §10). Availability regenerates the
-   * remaining week automatically — a plan with sessions on days you can't
-   * train is simply wrong, so there's nothing to ask. Other fields (goal,
-   * equipment, limitations) still offer regeneration as a choice.
-   */
-  const saveTraining = (fields: Parameters<typeof updateTraining>[0]) =>
-    startTransition(async () => {
-      await updateTraining(fields);
-      if (fields.weekdayAvailability !== undefined) {
-        await regenerateWeek(true);
-        setCommittedDays(days);
-        router.refresh();
-        setSheet(null);
-      } else {
-        setSheet(null);
-        setRegenPrompt(true);
-      }
-    });
+  const [unit, setUnit] = useState(p.unit);
+  const [visibility, setVisibility] = useState(p.visibility);
+  const [push, setPush] = useState<ReminderState | null>(null);
+  const [d, setD] = useState(() => draftOf(p));
+  const [reason, setReason] = useState<"taken" | "invalid" | null>(null);
+  const set = (part: Partial<ReturnType<typeof draftOf>>) => setD((x) => ({ ...x, ...part }));
+  const open = (next: Panel) => { setD(draftOf(p)); setReason(null); setPanel(next); };
+  const close = () => setPanel(null);
+  const save = (action: () => Promise<unknown>) => run(async () => { await action(); setPanel(null); toast(t.common.saved, "ok"); });
+  /** Anything that changes what you can train rebuilds the days still ahead. */
+  const saveTraining = (fields: Parameters<typeof updateTraining>[0], full = false) => run(async () => { await updateTraining(fields); await regenerateWeek(full); setPanel(null); toast(s.weekRebuilt, "ok"); });
+  useEffect(() => { reminderState().then(setPush, () => setPush("unsupported")); }, []);
+  const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
+  const pref = (key: PrefKey) => (on: boolean) => { setNotif((n) => ({ ...n, [key]: on })); run(() => updateNotificationPref(key, on), () => setNotif((n) => ({ ...n, [key]: !on }))); };
+  const switchPush = (on: boolean) => run(async () => {
+    const next = on ? await turnOnReminders() : await turnOffReminders();
+    setPush(next);
+    toast(next === "on" ? (on ? s.pushOn : s.pushInSettings) : next === "blocked" ? s.pushBlocked : s.pushOff, next === "blocked" ? "bad" : "ok");
+  });
 
   return (
-    <main style={{ minHeight: "100%", paddingBottom: 24 }}>
-      <div style={{ padding: "calc(var(--safe-top) + 24px) 20px 0" }}>
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 18 }}>
-          <div style={{ width: 72, height: 72, borderRadius: 999, background: "rgba(61,139,253,0.18)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 800, color: "var(--blue)", flexShrink: 0 }}>
-            {initials || "?"}
+    <main className="gl-page">
+      <GlassHeader back="/today" title={t.tabs.profile} />
+      <div className="gl-stack">
+        <section className="gl-surf" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <span aria-hidden style={{ width: 66, height: 66, flex: "none", borderRadius: 99, display: "grid", placeItems: "center", fontSize: 25, fontWeight: 800, background: "linear-gradient(135deg, rgba(61,139,253,.55), rgba(48,209,88,.4))" }}>{p.displayName.trim().slice(0, 1).toUpperCase() || "?"}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 21, overflow: "hidden", textOverflow: "ellipsis" }}>{p.displayName}</h2>
+            <span className="gl-note">{p.isGuest ? s.guestLabel : <bdi>@{p.handle}</bdi>}</span>
+            <span className="gl-note" style={{ display: "block" }}>{s.joined(p.joined)}</span>
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.01em" }}>{p.displayName}</div>
-            <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-dim)" }}>@{p.handle}</div>
-            <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink-faint)", marginTop: 2 }}>{t.profile.joined(p.joined)}</div>
-          </div>
-        </div>
+          <button type="button" className="gl-iconbtn" aria-label={s.editName} onClick={() => open("identity")}><Icon name="edit" size={18} /></button>
+        </section>
+        <div className="tiles">{([[`🔥 ${p.stats.streak}`, s.statStreak], [p.stats.badges, s.statBadges], [p.stats.workouts, s.statWorkouts]] as const).map(([n, label]) => <div key={label} className="tile"><b>{n}</b><span>{label}</span></div>)}</div>
+        {p.isGuest && <SaveProgress reason="profile" />}
 
-        {/* Mini stats */}
-        <div style={{ display: "flex", gap: 8, marginBottom: 28 }}>
-          {(
-            [
-              [`🔥 ${p.stats.streak}`, t.profile.statStreak],
-              [String(p.stats.badges), t.profile.statBadges],
-              [String(p.stats.workouts), t.profile.statWorkouts],
-            ] as const
-          ).map(([val, label]) => (
-            <div key={label} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "10px 6px", background: "var(--fill-resting)", border: "1px solid var(--card-border)", borderRadius: 12 }}>
-              <div style={{ fontSize: 15, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{val}</div>
-              <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-dim)" }}>{label}</div>
-            </div>
+        <Group title={s.groupCoach}>
+          <Row icon="target" label={s.why} value={p.coach.why || s.whyEmpty} onClick={() => open("why")} />
+          <Row icon="bolt" label={s.tone} value={s.tones[p.coach.tone].name} onClick={() => open("tone")} />
+          <Row icon="moon" label={s.hours} value={s.hoursValue(hour(p.coach.reminderHour), hour(p.coach.quietStart), hour(p.coach.quietEnd))} onClick={() => open("hours")} />
+        </Group>
+
+        <Group title={s.groupTraining}>
+          <Row icon="trophy" label={s.goal} value={s.goals[p.goal] ?? "–"} onClick={() => open("goal")} />
+          <Row icon="plan" label={s.availability} value={s.daysPerWeek(p.days.length)} onClick={() => open("days")} />
+          <Row icon="pin" label={s.equipment} value={t.places[p.place as keyof typeof t.places] ?? p.place} onClick={() => open("place")} />
+          <Row icon="shield" label={s.limitations} value={p.limitations.map((l) => s.limitTags[l] ?? l).join(", ") || s.none} onClick={() => open("limits")} />
+          <Row icon="user" label={s.bodyStats} value={[p.body.age && `${p.body.age} ${s.yrs}`, p.body.heightCm && heightText(p.body.heightCm, unit, s.cm), p.body.weightKg && weightText(p.body.weightKg, unit, t)].filter(Boolean).join(" · ") || "–"} onClick={() => open("body")} />
+        </Group>
+
+        <Group title={s.groupNotifications}>
+          <div className="gl-row gl-row--line">
+            <span className="gl-chipicon"><Icon name="bell" size={18} /></span>
+            <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{s.pushLabel}</b><span className="gl-note" style={{ display: "block" }}>{push ? s.pushStates[push] : "…"}</span></span>
+            {(push === "on" || push === "off") && <Toggle label={s.pushLabel} on={push === "on"} onChange={switchPush} />}
+          </div>
+          {([["workout_reminder_enabled", s.notifReminder], ["streak_risk_enabled", s.notifStreak], ["fuel_enabled", s.notifFuel], ["friend_activity_enabled", s.notifFriendActivity], ["badge_earned_enabled", s.notifBadgeEarned]] as const).map(([key, label]) => (
+            <div key={key} className="gl-row gl-row--line"><span style={{ flex: 1 }}>{label}</span><Toggle label={label} on={notif[key]} onChange={pref(key)} /></div>
           ))}
-        </div>
-
-        <Group label={t.profile.groupAccount}>
-          <Row label={t.profile.email} value={p.email} />
-          <Row
-            label={t.profile.language}
-            value={t.profile.languageNames[locale]}
-            onClick={() => {
-              const next = locale === "en" ? "he" : "en";
-              startTransition(() => setLocale(next));
-            }}
-          />
         </Group>
 
-        <Group label={t.profile.groupBodyGoal}>
-          <Row
-            label={t.profile.bodyStats}
-            value={`${p.body.age ?? "—"} ${t.profile.yrs} · ${p.body.heightCm ?? "—"} ${t.profile.cm} · ${p.body.weightKg ?? "—"} ${t.common.kg}`}
-            onClick={() => {
-              setAge(p.body.age ?? 28);
-              setHeight(p.body.heightCm ?? 178);
-              setWeight(p.body.weightKg ?? 82);
-              setSheet("body");
-            }}
-          />
-          <Row
-            label={t.profile.units}
-            value={units === "metric" ? "kg · cm" : "lb · ft-in"}
-            onClick={() => {
-              const next = units === "metric" ? "imperial" : "metric";
-              setUnits(next);
-              startTransition(() => updateUnits(next));
-            }}
-          />
-          <Row label={t.profile.goal} value={t.profile.goals[goal] ?? "—"} onClick={() => setSheet("goal")} />
+        <section>
+          <h2 className="gl-label">{s.groupApp}</h2>
+          <GetApp />
+          <div className="gl-surf" style={{ display: "grid", gap: 14 }}>
+            <div style={{ display: "grid", gap: 8 }}><span className="gl-note">{s.language}</span><Seg label={s.language} value={locale} onChange={(l) => run(() => setLocale(l))} items={[{ value: "en", label: "English" }, { value: "he", label: "עברית" }]} /></div>
+            <div style={{ display: "grid", gap: 8 }}><span className="gl-note">{s.units}</span><Seg label={s.units} value={unit} onChange={(u) => { const was = unit; setUnit(u); run(() => updateUnits(u), () => setUnit(was)); }} items={[{ value: "metric", label: s.metric }, { value: "imperial", label: s.imperial }]} /></div>
+            {!p.isGuest && <div style={{ display: "grid", gap: 8 }}><span className="gl-note">{s.activityVisibility}</span><Seg label={s.activityVisibility} value={visibility} onChange={(v) => { const was = visibility; setVisibility(v); run(() => updateVisibility(v), () => setVisibility(was)); }} items={[{ value: "friends", label: s.visFriends }, { value: "private", label: s.visPrivate }]} /></div>}
+          </div>
+        </section>
+
+        <Group title={s.groupAccount}>
+          {!p.isGuest && <div className="gl-row gl-row--line"><span style={{ flex: 1 }}>{s.email}</span><bdi className="gl-note" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.email}</bdi></div>}
+          {p.blocked.length > 0 && <Row icon="shield" label={s.blockedPeople} value={String(p.blocked.length)} onClick={() => open("blocked")} />}
+          <a className="gl-row gl-row--line" href="/api/me/export" download><span className="gl-chipicon"><Icon name="drop" size={18} /></span><span style={{ flex: 1 }}>{s.exportData}</span></a>
+          {(["privacy", "terms", "accessibility"] as const).map((page) => <Link key={page} className="gl-row gl-row--line" href={`/legal/${page}`} prefetch={false}><span style={{ flex: 1 }}>{t.legal.titles[page]}</span><Chevron /></Link>)}
         </Group>
 
-        <Group label={t.profile.groupTraining}>
-          <Row
-            label={t.profile.availability}
-            value={t.profile.daysPerWeek(committedDays.filter(Boolean).length)}
-            onClick={() => {
-              setDays(committedDays);
-              setSheet("availability");
-            }}
-          />
-          <Row label={t.profile.equipment} value={t.library.equipment[equip === "full_gym" ? "full_gym" : equip] ?? equip} onClick={() => setSheet("equipment")} />
-          <Row label={t.profile.limitations} value={limits.map((l) => t.profile.limitTags[l] ?? l).join(", ") || t.profile.none} onClick={() => setSheet("limitations")} />
-        </Group>
-
-        <Group label={t.profile.groupNotifications}>
-          <ToggleRow label={t.profile.notifReminder} on={notif.reminder} onToggle={(v) => { setNotif({ ...notif, reminder: v }); startTransition(() => updateNotificationPref("workout_reminder_enabled", v)); }} />
-          <ToggleRow label={t.profile.notifFriendActivity} on={notif.friendActivity} onToggle={(v) => { setNotif({ ...notif, friendActivity: v }); startTransition(() => updateNotificationPref("friend_activity_enabled", v)); }} />
-          <ToggleRow label={t.profile.notifBadgeEarned} on={notif.badgeEarned} onToggle={(v) => { setNotif({ ...notif, badgeEarned: v }); startTransition(() => updateNotificationPref("badge_earned_enabled", v)); }} />
-        </Group>
-
-        <Group label={t.profile.groupPrivacy}>
-          <Row
-            label={t.profile.activityVisibility}
-            value={vis === "friends" ? t.profile.visFriends : t.profile.visPrivate}
-            onClick={() => {
-              const next = vis === "friends" ? "private" : "friends";
-              setVis(next);
-              startTransition(() => updateVisibility(next));
-            }}
-          />
-        </Group>
-
-        <Group label={t.profile.groupAbout}>
-          <Row label={t.profile.version} value="1.0.0" />
-        </Group>
-
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, marginTop: 28 }}>
-          <button onClick={signOut} style={{ fontSize: 15, fontWeight: 600, color: "var(--ink-dim)", padding: "6px 20px" }}>
-            {t.profile.signOut}
-          </button>
-          <button onClick={() => setDeleteOpen(true)} style={{ fontSize: 13, fontWeight: 600, color: "var(--red)", padding: "6px 20px" }}>
-            {t.profile.deleteAccount}
-          </button>
-        </div>
+        {!p.isGuest && <button type="button" className="gl-btn" onClick={() => run(signOut)}><Icon name="out" size={18} />{s.signOut}</button>}
+        <button type="button" className="gl-btn gl-btn--bad" onClick={() => open("delete")}>{p.isGuest ? s.deleteGuest : s.deleteAccount}</button>
+        <p className="gl-note" style={{ textAlign: "center", margin: 0 }}>RepUp 2.0</p>
       </div>
 
-      {/* ===== Body stats sheet ===== */}
-      <Sheet open={sheet === "body"} onClose={() => setSheet(null)} title={t.profile.bodyStats}>
-        <StatSlider label={t.profile.age} value={age} min={13} max={90} format={(v) => `${v} ${t.profile.yrs}`} onChange={setAge} />
-        <StatSlider
-          label={t.profile.height}
-          value={height}
-          min={120}
-          max={220}
-          format={(v) => {
-            if (units === "metric") return `${Math.round(v)} ${t.profile.cm}`;
-            const inches = Math.round(v / 2.54);
-            return `${Math.floor(inches / 12)}'${inches % 12}"`;
-          }}
-          onChange={setHeight}
-        />
-        <StatSlider
-          label={t.profile.weight}
-          value={weight}
-          min={35}
-          max={200}
-          format={(v) => (units === "metric" ? `${Math.round(v)} ${t.common.kg}` : `${Math.round(v * 2.2046)} lb`)}
-          onChange={setWeight}
-        />
-        <SaveButton
-          pending={pending}
-          onClick={() =>
-            startTransition(async () => {
-              await updateBodyStats(age, Math.round(height), Math.round(weight * 10) / 10);
-              setSheet(null);
-            })
-          }
-        />
+      <Sheet open={panel === "identity"} onClose={close} title={s.editName}>
+        <form style={{ display: "grid", gap: 14 }} onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await updateIdentity(d.name, d.handle); if (r.ok) { close(); toast(t.common.saved, "ok"); } else setReason(r.reason); }); }}>
+          <label style={{ display: "grid", gap: 6 }}><span className="gl-note">{s.nameLabel}</span><input className="gl-field" maxLength={40} required value={d.name} onChange={(e) => set({ name: e.target.value })} /></label>
+          {!p.isGuest && <label style={{ display: "grid", gap: 6 }}><span className="gl-note">{s.handleLabel}</span><input className="gl-field" dir="ltr" autoCapitalize="none" spellCheck={false} maxLength={30} minLength={3} required value={d.handle} onChange={(e) => { setReason(null); set({ handle: cleanHandle(e.target.value) }); }} /></label>}
+          {reason && <p role="alert" style={{ margin: 0, color: "#ff8a80", fontWeight: 600 }}>{s.handleProblems[reason]}</p>}
+          <SaveButton busy={busy} submit />
+        </form>
       </Sheet>
 
-      {/* ===== Goal sheet ===== */}
-      <Sheet open={sheet === "goal"} onClose={() => setSheet(null)} title={t.profile.goal}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {GOAL_KEYS.map((key) => (
-            <button
-              key={key}
-              onClick={() => setGoal(key)}
-              style={{
-                width: "100%",
-                textAlign: "start",
-                padding: "14px 16px",
-                borderRadius: 12,
-                fontSize: 16,
-                fontWeight: 600,
-                background: goal === key ? "rgba(61,139,253,0.14)" : "var(--fill-resting)",
-                color: goal === key ? "var(--blue)" : "var(--ink)",
-                border: `1px solid ${goal === key ? "rgba(61,139,253,0.45)" : "var(--card-border)"}`,
-                transition: "background .2s ease, color .2s ease",
-              }}
-            >
-              {t.profile.goals[key]}
-            </button>
+      <Sheet open={panel === "why"} onClose={close} title={s.why}>
+        <form style={{ display: "grid", gap: 14 }} onSubmit={(e) => { e.preventDefault(); save(() => updateCoach({ why: d.why.trim() || null })); }}>
+          <label style={{ display: "grid", gap: 8 }}><span className="gl-note" style={{ fontSize: 15 }}>{s.whyBody}</span><textarea className="gl-field" rows={3} maxLength={160} value={d.why} placeholder={s.whyPlaceholder} onChange={(e) => set({ why: e.target.value })} /></label>
+          <SaveButton busy={busy} submit />
+        </form>
+      </Sheet>
+
+      <Sheet open={panel === "tone"} onClose={close} title={s.tone}>
+        <Choices items={TONES.map((tone) => ({ value: tone, title: s.tones[tone].name, body: s.tones[tone].example }))} value={d.tone} onChange={(tone) => set({ tone })} />
+        <SaveButton busy={busy} onClick={() => save(() => updateCoach({ tone: d.tone }))} />
+      </Sheet>
+
+      <Sheet open={panel === "hours"} onClose={close} title={s.hours}>
+        <div style={{ display: "grid", gap: 14 }}>
+          {([["reminderHour", s.reminderAt], ["quietStart", s.quietFrom], ["quietEnd", s.quietTo]] as const).map(([key, label]) => (
+            <label key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>{label}</span>
+              <select className="gl-field" dir="ltr" style={{ width: 120 }} value={d[key]} onChange={(e) => set({ [key]: Number(e.target.value) })}>{HOURS.map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select>
+            </label>
           ))}
+          <p className="gl-note" style={{ margin: 0 }}>{s.quietBody}</p>
         </div>
-        <SaveButton pending={pending} onClick={() => saveTraining({ goal })} />
+        <SaveButton busy={busy} onClick={() => save(() => updateCoach({ reminderHour: d.reminderHour, quietStart: d.quietStart, quietEnd: d.quietEnd }))} />
       </Sheet>
 
-      {/* ===== Availability sheet ===== */}
-      <Sheet open={sheet === "availability"} onClose={closeAvailabilitySheet} title={t.profile.trainingDays}>
-        <div style={{ display: "flex", gap: 8, justifyContent: "space-between", padding: "4px 0 8px" }}>
-          {weekdayDisplayOrder(locale).map((i) => (
-            <button
-              key={i}
-              onClick={() => {
-                const w = [...days];
-                w[i] = !w[i];
-                setDays(w);
-              }}
-              style={{
-                flex: 1,
-                aspectRatio: "1",
-                maxWidth: 44,
-                borderRadius: 999,
-                border: `1px solid ${days[i] ? "rgba(61,139,253,0.45)" : "var(--card-border)"}`,
-                background: days[i] ? "rgba(61,139,253,0.18)" : "rgba(255,255,255,0.04)",
-                color: days[i] ? "var(--blue)" : "var(--ink-faint)",
-                fontSize: 13,
-                fontWeight: 700,
-                transition: "background .2s ease, color .2s ease",
-              }}
-            >
-              {t.today.weekLetters[i]}
-            </button>
-          ))}
-        </div>
-        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink-dim)", textAlign: "center", marginBottom: 6, fontVariantNumeric: "tabular-nums" }}>
-          {t.profile.daysPerWeek(days.filter(Boolean).length)}
-        </div>
-        <SaveButton
-          pending={pending}
-          disabled={days.filter(Boolean).length === 0}
-          onClick={() => saveTraining({ weekdayAvailability: days.map((on, i) => (on ? i : -1)).filter((i) => i >= 0) })}
-        />
+      <Sheet open={panel === "goal"} onClose={close} title={s.goal}>
+        <Choices items={GOALS.map((g) => ({ value: g, title: s.goals[g] }))} value={d.goal} onChange={(goal) => set({ goal })} />
+        <SaveButton busy={busy} label={s.saveRebuild} onClick={() => saveTraining({ goal: d.goal })} />
       </Sheet>
 
-      {/* ===== Unsaved-changes guard for the availability sheet ===== */}
-      {confirmDiscardDays && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 110, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.55)" }} onClick={() => setConfirmDiscardDays(false)} />
-          <div style={{ position: "relative", width: "100%", maxWidth: 320, background: "var(--bg-elev)", border: "1px solid var(--card-border)", borderRadius: 16, padding: 20, textAlign: "center" }}>
-            <div style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.01em", marginBottom: 6 }}>{t.profile.discardTitle}</div>
-            <div style={{ fontSize: 13.5, color: "var(--ink-dim)", lineHeight: 1.5, marginBottom: 18 }}>
-              {t.profile.discardBlurb}
-            </div>
-            <button
-              onClick={() => {
-                setDays(committedDays);
-                setConfirmDiscardDays(false);
-                setSheet(null);
-              }}
-              style={{ width: "100%", padding: 13, borderRadius: 12, background: "rgba(255,69,58,0.14)", color: "var(--red)", fontSize: 15, fontWeight: 700 }}
-            >
-              {t.profile.discard}
-            </button>
-            <button
-              onClick={() => setConfirmDiscardDays(false)}
-              style={{ width: "100%", padding: 13, borderRadius: 12, background: "var(--fill-resting)", color: "var(--ink)", fontSize: 15, fontWeight: 700, marginTop: 8 }}
-            >
-              {t.profile.keepEditing}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ===== Equipment sheet ===== */}
-      <Sheet open={sheet === "equipment"} onClose={() => setSheet(null)} title={t.profile.equipment}>
-        <div style={{ display: "flex", background: "var(--fill-resting)", borderRadius: 10, padding: 2, marginBottom: 6 }}>
-          {(["none", "park", "basic", "full_gym"] as const).map((key) => (
-            <button
-              key={key}
-              onClick={() => setEquip(key)}
-              style={{
-                flex: 1,
-                padding: "10px 0",
-                borderRadius: 8,
-                fontSize: 13,
-                fontWeight: 700,
-                background: equip === key ? "rgba(61,139,253,0.18)" : "transparent",
-                color: equip === key ? "var(--blue)" : "var(--ink-dim)",
-                transition: "background .2s ease, color .2s ease",
-              }}
-            >
-              {t.profile.equipmentShort[key]}
-            </button>
-          ))}
-        </div>
-        <SaveButton pending={pending} onClick={() => saveTraining({ equipment: equip })} />
+      <Sheet open={panel === "days"} onClose={close} title={s.trainingDays}>
+        <DayPicker days={d.days} onChange={(days) => set({ days })} />
+        <p className="gl-note" style={{ textAlign: "center" }}>{s.daysPerWeek(d.days.length)}</p>
+        <SaveButton busy={busy} label={s.saveRebuild} disabled={d.days.length === 0} onClick={() => saveTraining({ weekdayAvailability: d.days }, true)} />
       </Sheet>
 
-      {/* ===== Limitations sheet ===== */}
-      <Sheet open={sheet === "limitations"} onClose={() => setSheet(null)} title={t.profile.limitations}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-faint)", marginBottom: 12 }}>
-          {t.profile.limitationsBlurb}
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-          {LIMITATION_TAGS.map((tag) => {
-            const on = limits.includes(tag);
-            return (
-              <button
-                key={tag}
-                onClick={() => setLimits(on ? limits.filter((t) => t !== tag) : [...limits, tag])}
-                style={{
-                  border: `1px solid ${on ? "rgba(61,139,253,0.45)" : "var(--card-border)"}`,
-                  borderRadius: 999,
-                  padding: "7px 14px",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  background: on ? "rgba(61,139,253,0.18)" : "var(--fill-resting)",
-                  color: on ? "var(--blue)" : "var(--ink-dim)",
-                  transition: "background .15s ease, border-color .15s ease",
-                }}
-              >
-                {t.profile.limitTags[tag] ?? tag}
-              </button>
-            );
-          })}
-        </div>
-        <SaveButton pending={pending} onClick={() => saveTraining({ limitations: limits })} />
+      <Sheet open={panel === "place"} onClose={close} title={s.equipment}>
+        <PlacePicker value={d.place} onChange={(place) => set({ place })} />
+        {d.place === "basic" && <div style={{ marginTop: 16 }}><GearPicker value={d.gear} onChange={(gear) => set({ gear })} /></div>}
+        <SaveButton busy={busy} label={s.saveRebuild} onClick={() => saveTraining({ equipment: d.place, gear: d.place === "basic" ? d.gear : [] })} />
       </Sheet>
 
-      {/* ===== Regenerate prompt after training changes (FD §10) ===== */}
-      <Sheet open={regenPrompt} onClose={() => setRegenPrompt(false)} title={t.profile.settingsSaved}>
-        <div style={{ fontSize: 14, lineHeight: 1.5, color: "var(--ink-dim)", marginBottom: 14 }}>
-          {t.profile.regenPromptBlurb}
-        </div>
-        <button
-          disabled={pending}
-          onClick={() =>
-            startTransition(async () => {
-              await regenerateWeek();
-              setRegenPrompt(false);
-            })
-          }
-          style={{ width: "100%", padding: 14, borderRadius: 12, background: "rgba(61,139,253,0.14)", color: "var(--blue)", fontSize: 15, fontWeight: 700 }}
-        >
-          {pending ? t.plan.regenerating : t.profile.regenRemaining}
-        </button>
-        <button onClick={() => setRegenPrompt(false)} style={{ width: "100%", padding: 14, borderRadius: 12, background: "var(--fill-resting)", color: "var(--ink)", fontSize: 15, fontWeight: 700, marginTop: 8 }}>
-          {t.profile.keepAsIs}
-        </button>
+      <Sheet open={panel === "limits"} onClose={close} title={s.limitations}>
+        <p className="gl-note" style={{ marginTop: 0, fontSize: 15 }}>{s.limitationsBlurb}</p>
+        <div className="gl-chips">{LIMITATIONS.map((l) => <button key={l} type="button" className="gl-chip" aria-pressed={d.limits.includes(l)} onClick={() => set({ limits: d.limits.includes(l) ? d.limits.filter((x) => x !== l) : [...d.limits, l] })}>{s.limitTags[l] ?? l}</button>)}</div>
+        <SaveButton busy={busy} label={s.saveRebuild} onClick={() => saveTraining({ limitations: d.limits })} />
       </Sheet>
 
-      {/* ===== Delete account ===== */}
-      <Sheet open={deleteOpen} onClose={() => setDeleteOpen(false)} title={t.profile.deleteTitle}>
-        <div style={{ fontSize: 14, lineHeight: 1.5, color: "var(--ink-dim)", marginBottom: 14 }}>
-          {t.profile.deleteBlurb} <b style={{ color: "var(--ink)" }}>{p.handle}</b>
+      <Sheet open={panel === "body"} onClose={close} title={s.bodyStats}>
+        <StatSlider label={s.age} value={d.age} min={13} max={90} format={(v) => `${v} ${s.yrs}`} onChange={(age) => set({ age })} />
+        <StatSlider label={s.height} value={d.height} min={120} max={220} format={(v) => heightText(v, unit, s.cm)} onChange={(height) => set({ height })} />
+        <StatSlider label={s.weight} value={d.weight} min={35} max={200} step={0.5} format={(v) => weightText(v, unit, t)} onChange={(weight) => set({ weight })} />
+        <SaveButton busy={busy} onClick={() => save(() => updateBodyStats(d.age, Math.round(d.height), d.weight))} />
+      </Sheet>
+
+      <Sheet open={panel === "blocked"} onClose={close} title={s.blockedPeople}>
+        <div className="gl-surf gl-surf--flush">{p.blocked.map((b) => <div key={b.id} className="gl-row gl-row--line"><span style={{ flex: 1 }}>{b.name}</span><button type="button" className="gl-btn gl-btn--small" disabled={busy} onClick={() => save(() => unblockUser(b.id))}>{s.unblock}</button></div>)}</div>
+      </Sheet>
+
+      <Sheet open={panel === "delete"} onClose={close} title={s.deleteTitle}>
+        <p style={{ marginTop: 0, color: "var(--ink-dim)", lineHeight: 1.5 }}>{p.isGuest ? s.deleteGuestBody : s.deleteBlurb}</p>
+        <div style={{ display: "grid", gap: 10 }}>
+          {!p.isGuest && <label style={{ display: "grid", gap: 6 }}><span className="gl-note">{s.typeHandle(p.handle)}</span><input className="gl-field" dir="ltr" autoCapitalize="none" autoComplete="off" spellCheck={false} value={d.confirm} onChange={(e) => set({ confirm: e.target.value })} /></label>}
+          <button type="button" className="gl-btn gl-btn--bad" disabled={busy || (!p.isGuest && d.confirm.trim().toLowerCase() !== p.handle)} onClick={() => run(() => deleteAccount(d.confirm))}>{busy ? s.deleting : s.deleteForever}</button>
+          <button type="button" className="gl-btn" onClick={close}>{t.common.cancel}</button>
         </div>
-        <input
-          value={confirmText}
-          onChange={(e) => setConfirmText(e.target.value)}
-          placeholder={p.handle}
-          autoCapitalize="none"
-          style={{ width: "100%", background: "var(--fill-resting)", border: "1px solid var(--card-border)", borderRadius: 12, padding: "14px 16px", color: "var(--ink)", fontSize: 16, fontWeight: 600, outline: "none", marginBottom: 12 }}
-        />
-        {deleteError && <div style={{ fontSize: 13, color: "var(--red)", marginBottom: 10 }}>{deleteError}</div>}
-        <button
-          disabled={confirmText.toLowerCase().trim() !== p.handle || pending}
-          onClick={() =>
-            startTransition(async () => {
-              try {
-                await deleteAccount(confirmText);
-              } catch (err) {
-                setDeleteError(err instanceof Error ? err.message : t.profile.deleteFailed);
-              }
-            })
-          }
-          style={{
-            width: "100%",
-            padding: 14,
-            borderRadius: 12,
-            background: confirmText.toLowerCase().trim() === p.handle ? "rgba(255,69,58,0.2)" : "var(--fill-resting)",
-            color: confirmText.toLowerCase().trim() === p.handle ? "var(--red)" : "var(--ink-faint)",
-            fontSize: 15,
-            fontWeight: 700,
-          }}
-        >
-          {pending ? t.profile.deleting : t.profile.deleteForever}
-        </button>
       </Sheet>
     </main>
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div style={{ marginBottom: 22 }}>
-      <div style={{ fontSize: 13, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ink-faint)", margin: "0 4px 8px" }}>{label}</div>
-      <div style={{ background: "var(--card)", border: "1px solid var(--card-border)", borderRadius: 16, overflow: "hidden" }}>{children}</div>
-    </div>
-  );
-}
+const draftOf = (p: Props) => ({
+  name: p.displayName, handle: p.handle, why: p.coach.why, tone: p.coach.tone as Tone, reminderHour: p.coach.reminderHour, quietStart: p.coach.quietStart, quietEnd: p.coach.quietEnd,
+  goal: p.goal, days: p.days, place: p.place, gear: p.gear, limits: p.limitations, age: p.body.age ?? 28, height: p.body.heightCm ?? 172, weight: p.body.weightKg ?? 72, confirm: "",
+});
 
-function Row({ label, value, onClick }: { label: string; value: string; onClick?: () => void }) {
-  const inner = (
-    <>
-      <span style={{ flex: 1, fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>{label}</span>
-      <span style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-dim)", textAlign: "end", maxWidth: "55%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</span>
-      {onClick && <span className="dir-flip" style={{ color: "var(--ink-faint)", fontSize: 18 }}>›</span>}
-    </>
-  );
-  const style: React.CSSProperties = { display: "flex", alignItems: "center", width: "100%", textAlign: "start", padding: "14px 16px", gap: 12, borderTop: "1px solid var(--hairline)", marginTop: -1 };
-  return onClick ? (
-    <button onClick={onClick} style={style}>
-      {inner}
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section><h2 className="gl-label">{title}</h2><div className="gl-surf gl-surf--flush">{children}</div></section>;
+}
+const Chevron = () => <span style={{ color: "var(--ink-faint)" }}><Icon name="next" size={18} flip /></span>;
+function Row({ icon, label, value, onClick }: { icon: IconName; label: string; value: string; onClick: () => void }) {
+  return (
+    <button type="button" className="gl-row gl-row--line" onClick={onClick}>
+      <span className="gl-chipicon"><Icon name={icon} size={18} /></span>
+      <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontWeight: 600 }}>{label}</span><span className="gl-note" style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span></span>
+      <Chevron />
     </button>
-  ) : (
-    <div style={style}>{inner}</div>
   );
 }
-
-function ToggleRow({ label, on, onToggle }: { label: string; on: boolean; onToggle: (v: boolean) => void }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", padding: "12px 16px", gap: 12, borderTop: "1px solid var(--hairline)", marginTop: -1 }}>
-      <span style={{ flex: 1, fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>{label}</span>
-      <button
-        role="switch"
-        aria-checked={on}
-        onClick={() => onToggle(!on)}
-        style={{ width: 50, height: 30, borderRadius: 999, background: on ? "var(--blue)" : "rgba(255,255,255,0.12)", position: "relative", transition: "background .25s ease", flexShrink: 0 }}
-      >
-        <span style={{ position: "absolute", top: 3, insetInlineStart: on ? 23 : 3, width: 24, height: 24, borderRadius: 999, background: "#fff", transition: "inset-inline-start .25s cubic-bezier(.4,0,.2,1)", boxShadow: "0 2px 6px rgba(0,0,0,0.35)" }} />
-      </button>
-    </div>
-  );
-}
-
-function SaveButton({ pending, disabled, onClick }: { pending: boolean; disabled?: boolean; onClick: () => void }) {
+function SaveButton({ busy, onClick, submit = false, disabled = false, label }: { busy: boolean; onClick?: () => void; submit?: boolean; disabled?: boolean; label?: string }) {
   const { t } = useI18n();
-  return (
-    <button
-      disabled={pending || disabled}
-      onClick={onClick}
-      style={{ width: "100%", padding: 15, borderRadius: 12, background: "var(--blue)", color: "#fff", fontSize: 15, fontWeight: 700, marginTop: 8, opacity: pending || disabled ? 0.6 : 1 }}
-    >
-      {pending ? t.common.saving : t.common.save}
-    </button>
-  );
+  return <button type={submit ? "submit" : "button"} className="gl-btn gl-btn--main gl-btn--wide" style={{ marginTop: submit ? 0 : 18 }} disabled={busy || disabled} onClick={onClick}>{busy ? t.common.saving : (label ?? t.common.save)}</button>;
 }

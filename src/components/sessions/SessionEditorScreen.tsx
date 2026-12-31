@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { GlassHeader } from "@/components/glass/Header";
+import { Icon } from "@/components/glass/Icon";
 import { Sheet } from "@/components/Sheet";
+import { tapFeedback } from "@/lib/native";
+import { useRun } from "@/lib/use-run";
 import { useI18n } from "@/lib/i18n/client";
 import { saveSession, swapExercise } from "@/app/sessions/[dayId]/actions";
 
@@ -37,10 +41,12 @@ interface Props {
   usualMinutes: number;
   initialExercises: EditorExercise[];
   warmupOptions: SwapOption[];
+  /** Session row id → exercises that train the same muscles with what is available. */
+  swapOptions: Record<string, SwapOption[]>;
 }
 
-function doseSummary(e: EditorExercise): string {
-  return e.doseType === "time" ? `${e.sets} × ${e.seconds}s` : `${e.sets} × ${e.repsMin}–${e.repsMax}`;
+function doseSummary(e: EditorExercise, seconds: string): string {
+  return e.doseType === "time" ? `${e.sets} × ${e.seconds}${seconds}` : `${e.sets} × ${e.repsMin}–${e.repsMax}`;
 }
 
 function estimate(list: EditorExercise[]): number {
@@ -70,7 +76,7 @@ interface DragState {
   heights: number[];
 }
 
-export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usualMinutes, initialExercises, warmupOptions }: Props) {
+export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usualMinutes, initialExercises, warmupOptions, swapOptions }: Props) {
   const router = useRouter();
   const { t } = useI18n();
   const [title, setTitle] = useState(initialTitle);
@@ -79,7 +85,7 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
   const [openId, setOpenId] = useState<string | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, run] = useRun();
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const rowEls = useRef(new Map<string, HTMLButtonElement>());
@@ -138,17 +144,14 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
     });
   });
 
-  const onDrop = useRef((_e: PointerEvent) => {});
-
+  // One signal for every listener of a drag, so ending it can't miss one.
+  const drag = useRef<AbortController | null>(null);
   const detachDragListeners = () => {
-    document.removeEventListener("touchmove", blockTouch.current);
-    document.removeEventListener("pointermove", onDragMove.current);
-    document.removeEventListener("pointerup", onDrop.current);
-    document.removeEventListener("pointercancel", onDrop.current);
-    document.body.style.userSelect = "";
+    drag.current?.abort();
+    document.body.classList.remove("no-select");
   };
 
-  onDrop.current = () => {
+  const onDrop = () => {
     const d = dragRef.current;
     if (!d) return;
     dragRef.current = null;
@@ -206,19 +209,16 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
       el.style.transition = "transform .18s ease";
       el.style.transform = "scale(1.03)";
     }
-    try {
-      navigator.vibrate?.(8);
-    } catch {
-      // haptics are best-effort
-    }
-    document.addEventListener("touchmove", blockTouch.current, { passive: false });
-    document.addEventListener("pointermove", onDragMove.current);
-    document.addEventListener("pointerup", onDrop.current);
-    document.addEventListener("pointercancel", onDrop.current);
-    document.body.style.userSelect = "none";
+    tapFeedback();
+    const { signal } = (drag.current = new AbortController());
+    document.addEventListener("touchmove", blockTouch.current, { passive: false, signal });
+    document.addEventListener("pointermove", onDragMove.current, { signal });
+    document.addEventListener("pointerup", onDrop, { signal });
+    document.addEventListener("pointercancel", onDrop, { signal });
+    document.body.classList.add("no-select");
   };
 
-  useEffect(() => detachDragListeners, []);
+  useEffect(() => () => drag.current?.abort(), []);
 
   const onRowPointerDown = (id: string) => (e: React.PointerEvent) => {
     if (pending || dragRef.current) return;
@@ -241,11 +241,24 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
   const doSwap = (row: EditorExercise, opt: SwapOption) => {
     setItems((prev) => prev.map((i) => (i.id === row.id ? { ...i, exerciseId: opt.exerciseId, name: opt.name, muscles: opt.muscles, warns: false } : i)));
     setSwapOpen(false);
-    startTransition(() => swapExercise(row.id, opt.exerciseId));
+    run(() => swapExercise(row.id, opt.exerciseId), () => setItems((prev) => prev.map((i) => (i.id === row.id ? row : i))));
+  };
+
+  /** The same reordering without dragging: for keyboards and screen readers. */
+  const moveBy = (id: string, by: -1 | 1) => {
+    setItems((prev) => {
+      const from = prev.findIndex((i) => i.id === id);
+      const to = from + by;
+      if (to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
+    setDirty(true);
   };
 
   const save = () =>
-    startTransition(async () => {
+    run(async () => {
       await saveSession(
         dayId,
         title,
@@ -256,51 +269,23 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
       router.push("/plan");
     });
 
+  const at = open ? items.findIndex((i) => i.id === open.id) : -1;
+  const options = open?.isWarmup ? warmupOptions : open ? (swapOptions[open.id] ?? []) : [];
   return (
-    <main style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", paddingBottom: "calc(var(--safe-bottom) + 12px)" }}>
-      <div
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 20,
-          padding: "calc(var(--safe-top) + 10px) 20px 14px",
-          background: "linear-gradient(to bottom, rgba(10,13,18,0.96) 60%, rgba(10,13,18,0))",
-          backdropFilter: "blur(14px)",
-          WebkitBackdropFilter: "blur(14px)",
-        }}
-      >
-        <button onClick={() => router.back()} style={{ display: "inline-flex", alignItems: "center", gap: 2, padding: "4px 6px 4px 0", marginBottom: 8, color: "var(--blue)", fontSize: 17, fontWeight: 500 }}>
-          <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-          {t.tabs.plan}
-        </button>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-          <input
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              setDirty(true);
-            }}
-            style={{ flex: 1, minWidth: 0, background: "transparent", border: "none", outline: "none", color: "var(--ink)", fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em", padding: 0 }}
-          />
-          {dirty && <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--blue)", flexShrink: 0 }}>{t.common.edited}</span>}
-        </div>
-        <div style={{ fontSize: 15, fontWeight: 500, color: "var(--ink-dim)", marginTop: 3 }}>
-          {dayName} · <span style={{ fontVariantNumeric: "tabular-nums" }}>{t.common.minutes(minutes)}</span>
-        </div>
-        {minutes > usualMinutes + 10 && (
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--amber)", marginTop: 4 }}>
-            {t.editor.longerThanUsual(minutes, usualMinutes)}
-          </div>
-        )}
-      </div>
-
-      <div style={{ padding: "4px 16px 0", flex: 1 }}>
-        <div style={{ background: "var(--card)", border: "1px solid var(--card-border)", borderRadius: 16 }}>
+    <main className="gl-page gl-page--bare" style={{ paddingBottom: "calc(120px + var(--safe-bottom))" }}>
+      <GlassHeader back="/plan" eyebrow={`${dayName} · ${t.common.minutes(minutes)}`} title={t.plan.editSession} actions={dirty ? <span className="gl-pill gl-pill--accent" style={{ marginInlineEnd: 6 }}>{t.common.edited}</span> : undefined} />
+      <div className="gl-stack">
+        <label style={{ display: "grid", gap: 6 }}>
+          <span className="sr-only">{t.editor.nameLabel}</span>
+          <input className="gl-field" style={{ fontSize: 20, fontWeight: 800 }} maxLength={80} value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true); }} />
+        </label>
+        {minutes > usualMinutes + 10 && <p className="gl-note" style={{ margin: "0 4px", color: "var(--amber)" }}>{t.editor.longerThanUsual(minutes, usualMinutes)}</p>}
+        <div className="gl-surf" style={{ padding: 0 }}>
           {items.map((e, i) => (
             <button
               key={e.id}
+              type="button"
+              className="gl-row"
               ref={(el) => {
                 if (el) rowEls.current.set(e.id, el);
                 else rowEls.current.delete(e.id);
@@ -314,202 +299,79 @@ export function SessionEditorScreen({ dayId, dayName, title: initialTitle, usual
               }}
               onPointerDown={onRowPointerDown(e.id)}
               onPointerMove={onRowPointerMove}
-              onPointerUp={() => {
-                if (!dragRef.current) cancelPress();
-              }}
-              onPointerCancel={() => {
-                if (!dragRef.current) cancelPress();
-              }}
+              onPointerUp={() => { if (!dragRef.current) cancelPress(); }}
+              onPointerCancel={() => { if (!dragRef.current) cancelPress(); }}
               onContextMenu={(ev) => ev.preventDefault()}
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                width: "100%",
-                textAlign: "left",
-                padding: "14px 16px",
-                borderTop: i === 0 || draggingId === e.id ? "none" : "1px solid var(--hairline)",
-                opacity: e.isWarmup || e.isCooldown ? 0.7 : 1,
-                touchAction: "pan-y",
-                userSelect: "none",
-                WebkitUserSelect: "none",
-                WebkitTouchCallout: "none",
-                ...(draggingId === e.id
-                  ? {
-                      position: "relative" as const,
-                      zIndex: 10,
-                      background: "#1d242e",
-                      borderRadius: 12,
-                      boxShadow: "0 10px 28px rgba(0,0,0,0.5)",
-                      opacity: 1,
-                    }
-                  : null),
+                borderTop: i === 0 || draggingId === e.id ? "none" : undefined,
+                touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none",
+                ...(draggingId === e.id ? { position: "relative" as const, zIndex: 10, background: "#232d3d", borderRadius: 18, boxShadow: "0 10px 28px rgba(0,0,0,0.5)" } : null),
               }}
             >
-              <div style={{ width: 34, height: 34, borderRadius: 10, background: e.isWarmup || e.isCooldown ? "rgba(255,159,10,0.14)" : "rgba(61,139,253,0.14)", color: e.isWarmup || e.isCooldown ? "var(--amber)" : "var(--blue)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-                {e.name.slice(0, 1)}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", display: "flex", alignItems: "center", gap: 6 }}>
-                  {e.name}
-                  {e.warns && <span style={{ width: 7, height: 7, borderRadius: 999, background: "var(--amber)", flexShrink: 0 }} />}
-                </div>
-                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink-dim)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
-                  {e.isWarmup ? t.editor.warmupPrefix : e.isCooldown ? t.editor.cooldownPrefix : ""}
-                  {doseSummary(e)}
-                </div>
-              </div>
-              <span style={{ color: "var(--ink-faint)", fontSize: 18 }}>›</span>
+              <span className={`gl-chipicon${e.isWarmup || e.isCooldown ? " gl-chipicon--warm" : ""}`}><Icon name={e.isWarmup || e.isCooldown ? "flame" : "dumbbell"} /></span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 16, fontWeight: 700 }}>{e.name}{e.warns && <span role="img" aria-label={t.editor.adapted} style={{ color: "var(--amber)" }}><Icon name="shield" size={15} /></span>}</span>
+                <span className="gl-note">{e.isWarmup ? t.editor.warmupPrefix : e.isCooldown ? t.editor.cooldownPrefix : ""}<bdi>{doseSummary(e, t.player.secondsSuffix)}</bdi></span>
+              </span>
+              <span style={{ color: "var(--ink-faint)" }}><Icon name="next" size={18} flip /></span>
             </button>
           ))}
         </div>
-
-        <Link
-          href={`/library?pick=${dayId}`}
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12, padding: 14, borderRadius: 16, border: "1.5px dashed rgba(61,139,253,0.4)", color: "var(--blue)", fontSize: 15, fontWeight: 700 }}
-        >
-          {t.editor.addExercise}
-        </Link>
+        <p className="gl-note" style={{ margin: "0 4px" }}>{t.editor.dragHint}</p>
+        <Link href={`/library?pick=${dayId}`} className="gl-btn gl-btn--soft"><Icon name="plus" size={18} />{t.editor.addExercise}</Link>
       </div>
 
-      <div style={{ padding: "16px 16px 0" }}>
-        <button
-          onClick={save}
-          disabled={!dirty || pending}
-          style={{
-            width: "100%",
-            padding: 15,
-            borderRadius: 12,
-            fontSize: 15,
-            fontWeight: 700,
-            background: dirty ? "var(--blue)" : "var(--fill-resting)",
-            color: dirty ? "#fff" : "var(--ink-faint)",
-            transition: "background .2s ease, color .2s ease, transform .15s ease",
-          }}
-        >
-          {pending ? t.common.saving : t.common.save}
-        </button>
-      </div>
+      <div className="wp-foot"><button type="button" className={`gl-btn gl-btn--wide${dirty ? " gl-btn--main" : ""}`} onClick={save} disabled={!dirty || pending || !title.trim()}>{pending ? t.common.saving : t.common.save}</button></div>
 
-      {/* Dose sheet */}
-      <Sheet open={!!open} onClose={() => setOpenId(null)} title={open?.name}>
+      <Sheet open={!!open && !swapOpen} onClose={() => setOpenId(null)} title={open?.name}>
         {open && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "grid", gap: 18 }}>
             <StepperRow label={t.editor.sets} value={open.sets} onChange={(v) => patch(open.id, { sets: Math.max(1, Math.min(8, v)) })} />
             {open.doseType === "reps" ? (
-              <StepperRow
-                label={t.editor.reps}
-                display={`${open.repsMin}–${open.repsMax}`}
-                value={open.repsMax ?? 10}
-                onChange={(v) => {
-                  const max = Math.max(3, Math.min(30, v));
-                  patch(open.id, { repsMax: max, repsMin: Math.max(1, max - 3) });
-                }}
-              />
+              <StepperRow label={t.editor.reps} display={`${open.repsMin}–${open.repsMax}`} value={open.repsMax ?? 10} onChange={(v) => { const max = Math.max(3, Math.min(30, v)); patch(open.id, { repsMax: max, repsMin: Math.max(1, max - 3) }); }} />
             ) : (
-              <StepperRow label={t.editor.seconds} value={open.seconds ?? 30} step={5} onChange={(v) => patch(open.id, { seconds: Math.max(10, Math.min(180, v)) })} />
+              <StepperRow label={t.editor.seconds} value={open.seconds ?? 30} step={5} onChange={(v) => patch(open.id, { seconds: Math.max(10, Math.min(600, v)) })} />
             )}
-            <StepperRow label={t.editor.restBetweenSets} display={`${open.restSeconds}s`} value={open.restSeconds} step={15} onChange={(v) => patch(open.id, { restSeconds: Math.max(0, Math.min(300, v)) })} />
-            {open.isWarmup && warmupOptions.length > 1 && (
-              <button
-                onClick={() => setSwapOpen(true)}
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", padding: 14, borderRadius: 12, background: "rgba(255,159,10,0.14)", color: "var(--amber)", fontSize: 15, fontWeight: 700 }}
-              >
-                <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="var(--amber)" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M16 3l4 4-4 4M20 7H8M8 21l-4-4 4-4M4 17h12" />
-                </svg>
-                {t.editor.swapWarmup}
-              </button>
-            )}
-            <button
-              onClick={() => {
-                setItems((prev) => prev.filter((i) => i.id !== open.id));
-                setRemoved((prev) => [...prev, open.id]);
-                setDirty(true);
-                setOpenId(null);
-              }}
-              style={{ width: "100%", padding: 14, borderRadius: 12, background: "rgba(255,69,58,0.14)", color: "var(--red)", fontSize: 15, fontWeight: 700 }}
-            >
-              {t.common.remove}
-            </button>
+            <StepperRow label={t.editor.restBetweenSets} display={`${open.restSeconds}${t.player.secondsSuffix}`} value={open.restSeconds} step={15} onChange={(v) => patch(open.id, { restSeconds: Math.max(0, Math.min(300, v)) })} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button type="button" className="gl-btn" disabled={at <= 0} onClick={() => moveBy(open.id, -1)}>{t.editor.moveUp}</button>
+              <button type="button" className="gl-btn" disabled={at >= items.length - 1} onClick={() => moveBy(open.id, 1)}>{t.editor.moveDown}</button>
+            </div>
+            {options.length > 0 && <button type="button" className="gl-btn gl-btn--soft" onClick={() => setSwapOpen(true)}><Icon name="swap" size={18} />{open.isWarmup ? t.editor.swapWarmup : t.editor.swap}</button>}
+            <button type="button" className="gl-btn gl-btn--bad" onClick={() => { setItems((prev) => prev.filter((i) => i.id !== open.id)); setRemoved((prev) => [...prev, open.id]); setDirty(true); setOpenId(null); }}><Icon name="trash" size={18} />{t.common.remove}</button>
           </div>
         )}
       </Sheet>
 
-      {/* Warm-up swap picker */}
-      <Sheet open={swapOpen} onClose={() => setSwapOpen(false)} title={t.editor.swapWarmup}>
+      <Sheet open={swapOpen} onClose={() => setSwapOpen(false)} title={open?.isWarmup ? t.editor.swapWarmup : t.editor.swap}>
         {open && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "60vh", overflowY: "auto" }}>
-            {warmupOptions
-              .filter((o) => o.exerciseId !== open.exerciseId)
-              .map((o) => (
-                <button
-                  key={o.exerciseId}
-                  onClick={() => doSwap(open, o)}
-                  style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "12px 14px", borderRadius: 12, background: "var(--fill-resting)" }}
-                >
-                  <div style={{ width: 34, height: 34, borderRadius: 10, background: "rgba(255,159,10,0.14)", color: "var(--amber)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>
-                    {o.name.slice(0, 1)}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}>{o.name}</div>
-                    <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink-dim)" }}>
-                      {o.muscles.filter((m) => m !== "Warmup").slice(0, 2).join(" · ")}
-                    </div>
-                  </div>
+          <>
+            {!open.isWarmup && <p className="gl-note" style={{ marginTop: 0 }}>{t.editor.swapHint}</p>}
+            <div className="gl-surf gl-surf--flush">
+              {options.filter((o) => o.exerciseId !== open.exerciseId && !items.some((i) => i.exerciseId === o.exerciseId)).map((o) => (
+                <button key={o.exerciseId} type="button" className="gl-row" onClick={() => doSwap(open, o)}>
+                  <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 15.5 }}>{o.name}</b><span className="gl-note" style={{ display: "block" }}>{o.muscles.filter((m) => m !== "Warmup").slice(0, 3).map((m) => t.content.muscles[m] ?? m).join(" · ")}</span></span>
+                  <span style={{ color: "var(--blue-ink)" }}><Icon name="swap" size={18} /></span>
                 </button>
               ))}
-          </div>
+            </div>
+          </>
         )}
       </Sheet>
     </main>
   );
 }
 
-function StepperRow({
-  label,
-  value,
-  display,
-  step = 1,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  display?: string;
-  step?: number;
-  onChange: (v: number) => void;
-}) {
+function StepperRow({ label, value, display, step = 1, onChange }: { label: string; value: number; display?: string; step?: number; onChange: (v: number) => void }) {
+  const { t } = useI18n();
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-      <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>{label}</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <RoundBtn label="−" tinted={false} onClick={() => onChange(value - step)} />
-        <div style={{ fontSize: 24, fontWeight: 800, fontVariantNumeric: "tabular-nums", minWidth: 56, textAlign: "center" }}>{display ?? value}</div>
-        <RoundBtn label="+" tinted onClick={() => onChange(value + step)} />
+      <span style={{ fontSize: 16, fontWeight: 600 }}>{label}</span>
+      <div dir="ltr" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button type="button" className="gl-iconbtn" style={{ width: 46, height: 46 }} aria-label={t.editor.less(label)} onClick={() => { tapFeedback(); onChange(value - step); }}><Icon name="minus" /></button>
+        <span aria-live="polite" style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: "tabular-nums", minWidth: 66, textAlign: "center" }}>{display ?? value}</span>
+        <button type="button" className="gl-iconbtn gl-iconbtn--accent" style={{ width: 46, height: 46 }} aria-label={t.editor.more(label)} onClick={() => { tapFeedback(); onChange(value + step); }}><Icon name="plus" /></button>
       </div>
     </div>
-  );
-}
-
-function RoundBtn({ label, tinted, onClick }: { label: string; tinted: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        width: 44,
-        height: 44,
-        borderRadius: 999,
-        background: tinted ? "rgba(61,139,253,0.18)" : "rgba(255,255,255,0.08)",
-        color: tinted ? "var(--blue)" : "var(--ink)",
-        fontSize: 22,
-        fontWeight: 600,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        transition: "transform .15s ease, background .15s ease",
-      }}
-    >
-      {label}
-    </button>
   );
 }

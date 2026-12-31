@@ -29,6 +29,7 @@ export function ProgressRing({
         />
       </svg>
       <div
+        dir="ltr"
         style={{
           position: "absolute",
           inset: 0,

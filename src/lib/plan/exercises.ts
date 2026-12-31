@@ -1,4 +1,7 @@
+import { canDo, equipmentAllows } from "./gear";
 import type { Equipment, Goal } from "./generate";
+
+export { equipmentAllows };
 
 /** Row shape of the `exercises` table (the fields selection cares about). */
 export interface ExerciseRow {
@@ -25,23 +28,8 @@ export interface SessionExerciseInsert {
   rest_seconds: number;
 }
 
-// Which exercise-equipment tags each user setting can use. Not a linear
-// tier: home "basic" kit (dumbbells/bands) and a calisthenics park (bars)
-// are different capabilities, neither a superset of the other.
-const EQUIPMENT_ALLOWED: Record<Equipment, ReadonlySet<Equipment>> = {
-  none: new Set(["none"]),
-  park: new Set(["none", "park"]),
-  basic: new Set(["none", "basic"]),
-  full_gym: new Set(["none", "park", "basic", "full_gym"]),
-};
-
-/** True when a user with `userEquip` can perform an exercise tagged `exEquip`. */
-export function equipmentAllows(userEquip: Equipment, exEquip: Equipment): boolean {
-  return (EQUIPMENT_ALLOWED[userEquip] ?? EQUIPMENT_ALLOWED.none).has(exEquip);
-}
-
 // Exercises tracked by time rather than reps (dose_type = 'time').
-const TIMED_SLUGS = new Set([
+export const TIMED_SLUGS = new Set([
   "plank", "bird-dog", "superman-hold", "dead-bug",
   "jumping-jacks", "mountain-climbers", "treadmill-intervals", "light-march",
   "arm-circles", "cat-cow", "hip-circles", "childs-pose",
@@ -122,10 +110,15 @@ export function selectSessionExercises(
   equipment: Equipment,
   limitations: string[],
   library: ExerciseRow[],
+  /** What the coach learned: exercise id → −5…5 (swaps lower it, picks raise it). */
+  taste: ReadonlyMap<string, number> = new Map(),
+  gear: readonly string[] = [],
 ): SessionExerciseInsert[] {
-  const usable = library.filter(
-    (ex) => equipmentAllows(equipment, ex.equipment) && !conflictsHard(ex, limitations),
-  );
+  const possible = library.filter((ex) => canDo(ex, equipment, gear) && !conflictsHard(ex, limitations));
+  // Swapped away twice = not wanted. Kept only if the rest can't fill a session.
+  const wanted = possible.filter((ex) => (taste.get(ex.id) ?? 0) > -2);
+  const matches = (ex: ExerciseRow) => !ex.muscle_groups.includes("Mobility") && ex.muscle_groups.some((m) => focusMuscles.includes(m));
+  const usable = wanted.filter(matches).length >= 4 ? wanted : possible;
   const bySlug = new Map(usable.map((ex) => [ex.slug, ex]));
 
   const out: SessionExerciseInsert[] = [];
@@ -160,7 +153,8 @@ export function selectSessionExercises(
     .filter((ex) => !ex.muscle_groups.includes("Mobility"))
     .map((ex) => ({ ex, score: ex.muscle_groups.filter((m) => focusMuscles.includes(m)).length }))
     .filter((s) => s.score > 0)
-    .sort((a, b) => b.score - a.score || b.ex.difficulty - a.ex.difficulty);
+    .map((s) => ({ ...s, rank: s.score + Math.max(-1.5, Math.min(1.5, (taste.get(s.ex.id) ?? 0) * 0.5)) }))
+    .sort((a, b) => b.rank - a.rank || b.ex.difficulty - a.ex.difficulty);
 
   const seenPrimary = new Set<string>();
   let added = 0;

@@ -1,29 +1,24 @@
-import { getActivePlan, mondayIndex, requireProfile } from "@/lib/data";
-import { getI18n } from "@/lib/i18n/server";
 import { PlanScreen } from "@/components/plan/PlanScreen";
+import { getActivePlan, requireProfile } from "@/lib/data";
+import { getI18n } from "@/lib/i18n/server";
+import { getLocalNow } from "@/lib/server/guard";
+import { localNow } from "@/lib/time";
 
 export default async function PlanPage() {
-  const { supabase, user } = await requireProfile();
-  const { t } = await getI18n();
-  const plan = await getActivePlan(supabase, user.id);
-
-  const { data: doneLogs } = await supabase
-    .from("workout_logs")
-    .select("plan_day_id, completed_at")
-    .eq("user_id", user.id)
-    .eq("status", "complete");
-  const completedDayIds = (doneLogs ?? []).map((l) => l.plan_day_id as string);
-  const completedDates = (doneLogs ?? [])
-    .map((l) => l.completed_at as string | null)
-    .filter((d): d is string => !!d);
-
+  const [{ supabase, user, profile }, { t }, now] = await Promise.all([requireProfile(), getI18n(), getLocalNow()]);
+  const [plan, { data: logs }] = await Promise.all([
+    getActivePlan(supabase, user.id),
+    supabase.from("workout_logs").select("plan_day_id, started_at").eq("user_id", user.id).eq("status", "complete").order("started_at", { ascending: false }).limit(1000),
+  ]);
   return (
     <PlanScreen
       planName={plan?.name ? (t.content.planNames[plan.name] ?? plan.name) : t.plan.myPlan}
       days={plan?.days ?? []}
-      todayIdx={mondayIndex(new Date())}
-      completedDayIds={completedDayIds}
-      completedDates={completedDates}
+      today={now.date}
+      completedDayIds={(logs ?? []).map((l) => l.plan_day_id as string)}
+      completedDates={[...new Set((logs ?? []).map((l) => localNow(now.tz, new Date(l.started_at)).date))]}
+      place={profile.equipment ?? "none"}
+      name={profile.display_name ?? ""}
     />
   );
 }

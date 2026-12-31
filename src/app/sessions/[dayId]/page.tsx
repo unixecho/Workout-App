@@ -1,69 +1,47 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { SessionEditorScreen, type EditorExercise, type SwapOption } from "@/components/sessions/SessionEditorScreen";
 import { requireProfile } from "@/lib/data";
 import { getI18n } from "@/lib/i18n/server";
-import { equipmentAllows } from "@/lib/plan/exercises";
+import { conflictsHard, type ExerciseRow } from "@/lib/plan/exercises";
+import { canDo } from "@/lib/plan/gear";
 import type { Equipment } from "@/lib/plan/generate";
-import { SessionEditorScreen, type EditorExercise, type SwapOption } from "@/components/sessions/SessionEditorScreen";
-
+import { uuid } from "@/lib/validation";
 
 export default async function SessionEditorPage({ params }: { params: Promise<{ dayId: string }> }) {
   const { dayId } = await params;
-  const { supabase, profile } = await requireProfile();
-  const { t } = await getI18n();
-
-  const { data: day } = await supabase
-    .from("plan_days")
-    .select("id, day_of_week, is_rest_day, session_title, est_duration_min")
-    .eq("id", dayId)
-    .single();
-  if (!day) notFound();
-
-  const [{ data: rows }, { data: warmupLib }] = await Promise.all([
-    supabase
-      .from("session_exercises")
-      .select("id, order_index, is_warmup, is_cooldown, is_optional, dose_type, sets, reps_min, reps_max, seconds, rest_seconds, exercises(id, slug, name, muscle_groups, adaptations)")
-      .eq("plan_day_id", dayId)
-      .order("order_index"),
-    supabase
-      .from("exercises")
-      .select("id, name, muscle_groups, equipment")
-      .contains("muscle_groups", ["Warmup"]),
+  if (!uuid.safeParse(dayId).success) notFound();
+  const [{ supabase, profile }, { t }] = await Promise.all([requireProfile(), getI18n()]);
+  const [{ data: day }, { data: rows }, { data: library }] = await Promise.all([
+    supabase.from("plan_days").select("*").eq("id", dayId).maybeSingle(),
+    supabase.from("session_exercises").select("id, exercise_id, is_warmup, is_cooldown, dose_type, sets, reps_min, reps_max, seconds, rest_seconds").eq("plan_day_id", dayId).order("order_index"),
+    supabase.from("exercises").select("id, slug, name, muscle_groups, equipment, difficulty, adaptations"),
   ]);
+  if (!day) notFound();
+  if (day.is_rest_day) redirect("/plan");
 
-  const exercises: EditorExercise[] = (rows ?? []).map((r) => {
-    const ex = r.exercises as unknown as { id: string; slug: string; name: string; muscle_groups: string[]; adaptations: Record<string, { note: string; avoid: boolean }> };
-    const warn = (profile.limitations ?? []).some((t: string) => ex.adaptations?.[t.toLowerCase()]);
-    return {
-      id: r.id,
-      exerciseId: ex.id,
-      name: ex.name,
-      muscles: ex.muscle_groups,
-      isWarmup: r.is_warmup,
-      isCooldown: r.is_cooldown,
-      doseType: r.dose_type as "reps" | "time",
-      sets: r.sets ?? 1,
-      repsMin: r.reps_min,
-      repsMax: r.reps_max,
-      seconds: r.seconds,
-      restSeconds: r.rest_seconds ?? 60,
-      warns: warn,
-    };
-  });
+  const limits: string[] = profile.limitations ?? [];
+  const place = (day.equipment ?? profile.equipment ?? "none") as Equipment;
+  const all = (library ?? []) as ExerciseRow[];
+  const byId = new Map(all.map((e) => [e.id, e]));
+  const possible = all.filter((e) => canDo(e, place, profile.gear ?? []) && !conflictsHard(e, limits));
+  const option = (e: ExerciseRow): SwapOption => ({ exerciseId: e.id, name: e.name, muscles: e.muscle_groups });
 
-  // Warm-up alternatives the user can swap in — only ones their equipment
-  // supports (docs/TD.md capability sets).
-  const warmupOptions: SwapOption[] = (warmupLib ?? [])
-    .filter((w) => equipmentAllows((profile.equipment ?? "none") as Equipment, w.equipment as Equipment))
-    .map((w) => ({ exerciseId: w.id, name: w.name, muscles: w.muscle_groups }));
-
+  const exercises: EditorExercise[] = [];
+  const swapOptions: Record<string, SwapOption[]> = {};
+  for (const r of rows ?? []) {
+    const ex = byId.get(r.exercise_id);
+    if (!ex) continue;
+    exercises.push({
+      id: r.id, exerciseId: ex.id, name: ex.name, muscles: ex.muscle_groups, isWarmup: r.is_warmup, isCooldown: r.is_cooldown,
+      doseType: r.dose_type as "reps" | "time", sets: r.sets ?? 1, repsMin: r.reps_min, repsMax: r.reps_max, seconds: r.seconds, restSeconds: r.rest_seconds ?? 60,
+      warns: limits.some((l) => ex.adaptations?.[l.toLowerCase()]),
+    });
+    if (r.is_warmup || r.is_cooldown) continue;
+    const shared = (e: ExerciseRow) => (e.muscle_groups[0] === ex.muscle_groups[0] ? 2 : 0) + e.muscle_groups.filter((m) => ex.muscle_groups.includes(m)).length;
+    swapOptions[r.id] = possible.filter((e) => e.id !== ex.id && !e.muscle_groups.includes("Mobility") && shared(e) > 0).sort((a, b) => shared(b) - shared(a)).slice(0, 12).map(option);
+  }
   return (
-    <SessionEditorScreen
-      dayId={day.id}
-      dayName={t.plan.dayLong[day.day_of_week]}
-      title={day.session_title ?? t.stats.workoutFallback}
-      usualMinutes={45}
-      initialExercises={exercises}
-      warmupOptions={warmupOptions}
-    />
+    <SessionEditorScreen dayId={day.id} dayName={t.plan.dayLong[day.day_of_week]} title={day.session_title ?? t.stats.workoutFallback} usualMinutes={45}
+      initialExercises={exercises} warmupOptions={possible.filter((e) => e.muscle_groups.includes("Warmup")).map(option)} swapOptions={swapOptions} />
   );
 }

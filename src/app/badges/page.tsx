@@ -16,7 +16,7 @@ export default async function BadgesPage() {
         .select("total_reps, duration_seconds")
         .eq("user_id", user.id)
         .eq("status", "complete"),
-      supabase.from("streaks").select("current_streak").eq("user_id", user.id).single(),
+      supabase.from("streaks").select("longest_streak").eq("user_id", user.id).maybeSingle(),
       supabase
         .from("friendships")
         .select("user_a", { count: "exact", head: true })
@@ -37,7 +37,7 @@ export default async function BadgesPage() {
       case "total_sessions_gte":
         return { current: sessions ?? 0, target: t };
       case "streak_length_gte":
-        return { current: streak?.current_streak ?? 0, target: t };
+        return { current: streak?.longest_streak ?? 0, target: t };
       case "cumulative_reps_gte":
         return { current: reps, target: t };
       case "cumulative_minutes_gte":

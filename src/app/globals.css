@@ -6,20 +6,25 @@
   /* Surfaces */
   --bg: #0a0d12;
   --bg-elev: #12161d;
-  --card: #171c24;
-  --card-border: rgba(255, 255, 255, 0.06);
+  --card: rgba(24, 31, 43, 0.74); /* glass: the glow behind shows through */
+  --card-border: rgba(255, 255, 255, 0.1);
   --hairline: rgba(255, 255, 255, 0.08);
 
   /* Text tiers */
   --ink: #f2f4f7;
-  --ink-dim: #9aa3af;
-  --ink-faint: #5b6472;
+  --ink-dim: #a9b3c1;
+  --ink-faint: #8792a2; /* 5.5:1 on --bg: small text stays readable */
 
   /* Accents */
   --blue: #3d8bfd;
   --green: #30d158;
   --amber: #ff9f0a;
   --red: #ff453a;
+  /* Words use the -ink tones, filled buttons the -fill tones (AA contrast). */
+  --blue-ink: #7ab0ff;
+  --blue-fill: #1f6feb;
+  --red-ink: #ff7a70;
+  --red-fill: #d12c22;
 
   /* Info-block pastel text (paired with 10% alpha accent background) */
   --blue-pastel: #cfe3ff;
@@ -60,6 +65,11 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* The page colour belongs to <html>; on <body> it would paint over the glow. */
+body {
+  background: none;
+}
+
 body {
   color: var(--ink);
   font-family:
@@ -70,19 +80,28 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   min-height: 100dvh;
+}
+
+/* The ambient glow, on its own fixed layer: background-attachment: fixed
+   repaints on every scrolled frame on iPhones. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(
-      ellipse 80% 40% at 85% -5%,
-      rgba(61, 139, 253, 0.13),
+      ellipse 90% 46% at 88% -6%,
+      rgba(61, 139, 253, 0.26),
       transparent 60%
     ),
     radial-gradient(
-      ellipse 70% 35% at 10% 108%,
-      rgba(48, 209, 88, 0.08),
+      ellipse 90% 42% at 6% 106%,
+      rgba(48, 209, 88, 0.15),
       transparent 60%
     ),
     var(--bg);
-  background-attachment: fixed;
 }
 
 button {
@@ -96,11 +115,30 @@ button {
 }
 
 a {
-  color: var(--blue);
+  color: var(--blue-ink);
   text-decoration: none;
 }
 a:hover {
-  color: #5aa0ff;
+  color: #a3c8ff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue-ink);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* One keyframe for every tappable thing without its own (CLAUDE.md design bar). */
+button:not(:disabled):not(.lg-tab):not([role="switch"]):active {
+  filter: brightness(1.14);
 }
 
 ::-webkit-scrollbar {
@@ -325,3 +363,6 @@ input[type="range"].stat-slider:active::-moz-range-thumb {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* While a row is being dragged */
+.no-select { user-select: none; -webkit-user-select: none; }
