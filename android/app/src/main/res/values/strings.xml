@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RepUp</string>
+    <string name="title_activity_main">RepUp</string>
+    <string name="package_name">com.repup.app</string>
+    <string name="custom_url_scheme">com.repup.app</string>
+</resources>

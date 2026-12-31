@@ -1,0 +1,61 @@
+# Builds the Android and iPhone apps to prove they compile. The Android test
+# app can be downloaded from the run's page and installed on a phone.
+# With the signing secrets set (docs/LAUNCH.md) it also makes the Play Store file.
+name: Mobile apps
+on:
+  workflow_dispatch:
+  push:
+    paths: [android/**, ios/**, mobile/**, capacitor.config.ts, package-lock.json, .github/workflows/mobile.yml]
+permissions:
+  contents: read
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with: { name: RepUp-android-test, path: android/app/build/outputs/apk/debug/app-debug.apk, if-no-files-found: error }
+      - name: Play Store file
+        if: github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          ./gradlew bundleRelease --no-daemon
+          rm -f "$ANDROID_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != ''
+        with: { name: RepUp-play-store, path: android/app/build/outputs/bundle/release/app-release.aab, if-no-files-found: error }
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Compile without signing
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build

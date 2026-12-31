@@ -42,8 +42,8 @@
   --radius-pill: 999px;
 
   /* Safe-area passthrough */
-  --safe-top: env(safe-area-inset-top);
-  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); /* older Android web views get the variable from the app */
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
 
   /* Motion */
   --ease-structural: cubic-bezier(0.4, 0, 0.2, 1);
