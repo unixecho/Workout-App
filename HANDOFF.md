@@ -24,6 +24,13 @@ secret keys. Until then the site has no data and the alarm issue stays open.
   for the caller).
 - **Not tested**: the live site with its database, Google sign-in, web push, a
   real phone, the TestFlight upload.
+- **Half done**: the Supabase integration is installed in Vercel for `repup` only,
+  but Supabase refused the one-time code, so it sets nothing. To retry, remove it
+  first (the owner must agree: removing accepts Supabase's terms), then install at
+  vercel.com/integrations/supabase/new and link it to `repup`. This replaces
+  `connect-live.mjs` except for the VAPID keys.
+- **Sliders**: fill follows the reading direction; tapping the number opens
+  `NumberWheel`.
 - **Gotcha**: Supabase CLI calls hang when run in parallel. The owner's main
   checkout holds old uncommitted work; leave it alone.
 
