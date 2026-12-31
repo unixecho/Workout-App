@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { canDo } from "@/lib/plan/gear";
-import type { Equipment, Goal } from "@/lib/plan/generate";
+import { generateWeek, type Equipment, type Goal } from "@/lib/plan/generate";
+import { LEVELS, levelOffer, mainCount } from "@/lib/plan/level";
 import { conflictsHard, selectSessionExercises, type ExerciseRow } from "@/lib/plan/exercises";
 import { cueSteps, exerciseCue, exerciseName, sentence } from "@/lib/i18n/exercises";
 import { GEAR } from "@/lib/validation";
@@ -32,6 +33,39 @@ test("someone with no limits always gets four main exercises", () => {
     const mains = selectSessionExercises(focus, "build_muscle", place, [], library).filter((r) => !r.is_warmup && !r.is_cooldown);
     assert.ok(mains.length === 4, `${place} ${focus}: ${mains.length}`);
   }
+});
+
+const GOALS: Goal[] = ["lose_weight", "build_muscle", "get_stronger", "endurance", "stay_healthy"];
+const week = (n: number) => Array.from({ length: 7 }, (_, i) => i < n);
+
+test("any goal, any number of days, any experience gets a full, honest week", () => {
+  for (const goal of GOALS) for (const level of LEVELS) for (const place of ["none", "park", "basic", "full_gym"] as Equipment[]) for (let n = 1; n <= 7; n++) {
+    const days = generateWeek(goal, week(n), level).filter((d) => !d.isRestDay);
+    assert.equal(days.length, n);
+    const worked = new Set<string>();
+    for (const day of days) {
+      const mains = selectSessionExercises(day.focusMuscles, goal, place, [], library, new Map(), [], { level, daysPerWeek: n }).filter((r) => !r.is_warmup && !r.is_cooldown);
+      const at = `${goal} ${level} ${place} ${n}: ${day.sessionTitle}`;
+      assert.equal(mains.length, mainCount(level, n), at);
+      for (const r of mains) for (const m of byId.get(r.exercise_id)!.muscle_groups) worked.add(m);
+      if (level === "new") for (const r of mains) {
+        assert.ok(r.sets <= 2 && (r.reps_min ?? 10) >= 10, `too heavy: ${at}`);
+        assert.ok(byId.get(r.exercise_id)!.difficulty < 3, `too hard: ${at} ${byId.get(r.exercise_id)!.slug}`);
+      }
+    }
+    // Once a week or every day: legs, chest and back are never left out.
+    for (const m of ["Quads", "Chest", "Back"]) if (goal !== "endurance" && !(n === 1 && place === "none" && m === "Back")) assert.ok(worked.has(m), `${m} never trained: ${goal} ${level} ${place} ${n}`);
+  }
+});
+
+test("someone new starts on guided moves", () => {
+  const first = selectSessionExercises(["Quads", "Chest", "Back", "Core"], "get_stronger", "full_gym", [], library, new Map(), [], { level: "new", daysPerWeek: 3 }).filter((r) => !r.is_warmup && !r.is_cooldown).map((r) => byId.get(r.exercise_id)!.slug);
+  assert.deepEqual(first.slice(0, 3), ["leg-press", "chest-press-machine", "seated-row-machine"]);
+});
+
+test("the coach offers the next level, and an easier one after a break", () => {
+  assert.deepEqual([levelOffer("new", 11, 2), levelOffer("new", 12, 2), levelOffer("returning", 6, 2), levelOffer("regular", 500, 2)], [null, "up", "up", null]);
+  assert.deepEqual([levelOffer("regular", 80, 21), levelOffer("new", 20, 30), levelOffer("regular", 0, null)], ["ease", null, null]);
 });
 
 test("the coach learns from swaps", () => {

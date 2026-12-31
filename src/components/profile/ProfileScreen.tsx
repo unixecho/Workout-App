@@ -13,10 +13,12 @@ import { SaveProgress } from "@/components/guest/SaveProgress";
 import { Sheet } from "@/components/Sheet";
 import { StatSlider } from "@/components/StatSlider";
 import { Choices, DayPicker, GearPicker, PlacePicker } from "@/components/training/pickers";
+import { saveMyData } from "@/lib/device";
 import { signOut } from "@/lib/auth-client";
 import { setLocale } from "@/lib/i18n/actions";
 import { useI18n } from "@/lib/i18n/client";
 import { reminderState, turnOffReminders, turnOnReminders, type ReminderState } from "@/lib/reminders";
+import { LEVELS, type Level } from "@/lib/plan/level";
 import { heightText, weightText, type UnitPref } from "@/lib/units";
 import { useRun } from "@/lib/use-run";
 import { cleanHandle } from "@/lib/handle";
@@ -25,13 +27,13 @@ import { LIMITATIONS, TONES, type Tone } from "@/lib/validation";
 const GOALS = ["lose_weight", "build_muscle", "get_stronger", "endurance", "stay_healthy"];
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 type PrefKey = "workout_reminder_enabled" | "streak_risk_enabled" | "fuel_enabled" | "friend_activity_enabled" | "badge_earned_enabled";
-type Panel = null | "identity" | "body" | "goal" | "days" | "place" | "limits" | "tone" | "why" | "hours" | "blocked" | "delete";
+type Panel = null | "identity" | "body" | "goal" | "level" | "days" | "place" | "limits" | "tone" | "why" | "hours" | "blocked" | "delete";
 
 interface Props {
   isGuest: boolean; displayName: string; handle: string; email: string; joined: string;
   stats: { streak: number; badges: number; workouts: number };
   body: { age: number | null; heightCm: number | null; weightKg: number | null };
-  unit: UnitPref; goal: string; days: number[]; place: string; gear: string[]; limitations: string[];
+  unit: UnitPref; goal: string; level: Level; days: number[]; place: string; gear: string[]; limitations: string[];
   coach: { tone: Tone; why: string; quietStart: number; quietEnd: number; reminderHour: number };
   notif: Record<PrefKey, boolean>; visibility: "friends" | "private"; blocked: { id: string; name: string }[];
 }
@@ -86,6 +88,7 @@ export function ProfileScreen(p: Props) {
 
         <Group title={s.groupTraining}>
           <Row icon="trophy" label={s.goal} value={s.goals[p.goal] ?? "–"} onClick={() => open("goal")} />
+          <Row icon="bolt" label={t.level.label} value={t.level.names[p.level]} onClick={() => open("level")} />
           <Row icon="plan" label={s.availability} value={s.daysPerWeek(p.days.length)} onClick={() => open("days")} />
           <Row icon="pin" label={s.equipment} value={t.places[p.place as keyof typeof t.places] ?? p.place} onClick={() => open("place")} />
           <Row icon="shield" label={s.limitations} value={p.limitations.map((l) => s.limitTags[l] ?? l).join(", ") || s.none} onClick={() => open("limits")} />
@@ -116,7 +119,7 @@ export function ProfileScreen(p: Props) {
         <Group title={s.groupAccount}>
           {!p.isGuest && <div className="gl-row gl-row--line"><span style={{ flex: 1 }}>{s.email}</span><bdi className="gl-note" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.email}</bdi></div>}
           {p.blocked.length > 0 && <Row icon="shield" label={s.blockedPeople} value={String(p.blocked.length)} onClick={() => open("blocked")} />}
-          <a className="gl-row gl-row--line" href="/api/me/export" download><span className="gl-chipicon"><Icon name="share" size={18} /></span><span style={{ flex: 1 }}>{s.exportData}</span></a>
+          <button type="button" className="gl-row gl-row--line" disabled={busy} onClick={() => run(saveMyData)}><span className="gl-chipicon"><Icon name="share" size={18} /></span><span style={{ flex: 1 }}>{s.exportData}</span></button>
           {(["privacy", "terms", "accessibility"] as const).map((page) => <Link key={page} className="gl-row gl-row--line" href={`/legal/${page}`} prefetch={false}><span style={{ flex: 1 }}>{t.legal.titles[page]}</span><Chevron /></Link>)}
         </Group>
 
@@ -156,6 +159,11 @@ export function ProfileScreen(p: Props) {
           <p className="gl-note" style={{ margin: 0 }}>{s.quietBody}</p>
         </div>
         <SaveButton busy={busy} onClick={() => save(() => updateCoach({ reminderHour: d.reminderHour, quietStart: d.quietStart, quietEnd: d.quietEnd }))} />
+      </Sheet>
+
+      <Sheet open={panel === "level"} onClose={close} title={t.level.label}>
+        <Choices items={LEVELS.map((l) => ({ value: l, title: t.level.names[l], body: t.level.blurbs[l] }))} value={d.level} onChange={(level) => set({ level })} />
+        <SaveButton busy={busy} label={s.saveRebuild} onClick={() => saveTraining({ experience: d.level }, true)} />
       </Sheet>
 
       <Sheet open={panel === "goal"} onClose={close} title={s.goal}>
@@ -206,7 +214,7 @@ export function ProfileScreen(p: Props) {
 
 const draftOf = (p: Props) => ({
   name: p.displayName, handle: p.handle, why: p.coach.why, tone: p.coach.tone as Tone, reminderHour: p.coach.reminderHour, quietStart: p.coach.quietStart, quietEnd: p.coach.quietEnd,
-  goal: p.goal, days: p.days, place: p.place, gear: p.gear, limits: p.limitations, age: p.body.age ?? 28, height: p.body.heightCm ?? 172, weight: p.body.weightKg ?? 72, confirm: "",
+  goal: p.goal, level: p.level, days: p.days, place: p.place, gear: p.gear, limits: p.limitations, age: p.body.age ?? 28, height: p.body.heightCm ?? 172, weight: p.body.weightKg ?? 72, confirm: "",
 });
 
 function Group({ title, children }: { title: string; children: ReactNode }) {

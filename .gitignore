@@ -18,6 +18,9 @@
 # Production
 /build
 
+# The phone app's own pages: built by `npm run app`
+/mobile/www
+
 # Misc
 .DS_Store
 *.pem

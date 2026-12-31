@@ -15,17 +15,18 @@ import { weekdayDisplayOrder } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/client";
 import { tapFeedback } from "@/lib/native";
 import { generateWeek, type Equipment, type Goal } from "@/lib/plan/generate";
+import { LEVELS, type Level } from "@/lib/plan/level";
 import { heightText, weightText, type UnitPref } from "@/lib/units";
 import { useRun } from "@/lib/use-run";
 import { LIMITATIONS, type Gear } from "@/lib/validation";
 import { HandleField } from "./HandleField";
 
 const GOALS: Goal[] = ["build_muscle", "lose_weight", "get_stronger", "endurance", "stay_healthy"];
-const STEPS = ["hello", "goal", "place", "days", "limits", "body", "you", "ready"] as const;
+const STEPS = ["hello", "goal", "level", "place", "days", "limits", "body", "you", "ready"] as const;
 type Step = (typeof STEPS)[number];
 const DRAFT = "repup:onboarding";
 const start = {
-  goal: null as Goal | null, place: null as Equipment | null, gear: [] as Gear[], days: [0, 2, 4], limits: [] as string[],
+  goal: null as Goal | null, level: null as Level | null, place: null as Equipment | null, gear: [] as Gear[], days: [0, 2, 4], limits: [] as string[],
   age: 28, height: 172, weight: 72, unit: "metric" as UnitPref, target: null as number | null, name: "", handle: "", why: "",
 };
 type Draft = typeof start;
@@ -61,7 +62,8 @@ export function OnboardingFlow({ account, name }: { account: "none" | "guest" | 
   const go = (to: Step) => { tapFeedback(); setStep(to); window.scrollTo({ top: 0 }); };
   const next = () => go(STEPS[at + 1]);
   const back = () => go(STEPS[at - 1]);
-  const week = useMemo(() => (d.goal ? generateWeek(d.goal, Array.from({ length: 7 }, (_, i) => d.days.includes(i))) : []), [d.goal, d.days]);
+  const week = useMemo(() => (d.goal ? generateWeek(d.goal, Array.from({ length: 7 }, (_, i) => d.days.includes(i)), d.level ?? "regular") : []), [d.goal, d.days, d.level]);
+  const hint = d.days.length === 0 ? o.daysNone : o.daysHints[d.days.length > 5 ? "many" : d.days.length > 3 ? (d.level === "new" ? "newMany" : "split") : (["one", "two", "good"] as const)[d.days.length - 1]];
   // A target below a healthy weight for this height is not offered.
   const lowest = Math.max(35, Math.ceil(18.5 * (d.height / 100) ** 2));
   const wantsTarget = d.goal === "lose_weight" || d.goal === "build_muscle";
@@ -76,13 +78,14 @@ export function OnboardingFlow({ account, name }: { account: "none" | "guest" | 
     }
     const target = wantsTarget && d.target !== null ? Math.max(lowest, d.target) : null;
     const input = {
-      handle: member ? d.handle : null, displayName: d.name.trim() || o.guestName, age: d.age, heightCm: Math.round(d.height), weightKg: d.weight, unitPref: d.unit, goal: d.goal!, targetWeightKg: target,
+      handle: member ? d.handle : null, displayName: d.name.trim() || o.guestName, age: d.age, heightCm: Math.round(d.height), weightKg: d.weight, unitPref: d.unit, goal: d.goal!, experience: d.level ?? "regular", targetWeightKg: target,
       activeDays: Array.from({ length: 7 }, (_, i) => d.days.includes(i)), equipment: d.place!, gear: d.place === "basic" ? d.gear : [], limitations: d.limits, why: d.why.trim() || null,
     };
     leaving.current = true; // success navigates away, and with it goes the draft
     const result = await completeOnboarding(input);
+    if (!result) return; // on the way to Today
     leaving.current = false;
-    if (result?.error === "taken") { setTaken(true); go("you"); } else toast(t.common.failed, "bad");
+    if (result.error === "taken") { setTaken(true); go("you"); } else toast(t.common.failed, "bad");
   });
 
   if (step === "hello") return (
@@ -99,7 +102,7 @@ export function OnboardingFlow({ account, name }: { account: "none" | "guest" | 
   );
 
   const ready: Record<Exclude<Step, "hello">, boolean> = {
-    goal: d.goal !== null, place: d.place !== null, days: d.days.length > 0, limits: true, body: true, ready: true,
+    goal: d.goal !== null, level: d.level !== null, place: d.place !== null, days: d.days.length > 0, limits: true, body: true, ready: true,
     you: d.name.trim().length > 0 && (!member || (d.handle.length >= 3 && !taken)),
   };
   return (
@@ -114,8 +117,9 @@ export function OnboardingFlow({ account, name }: { account: "none" | "guest" | 
         <p className="ob__sub">{o.subs[step]}</p>
 
         {step === "goal" && <Choices items={GOALS.map((g) => ({ value: g, title: t.profile.goals[g], body: o.goalBlurbs[g] }))} value={d.goal} onChange={(goal) => set({ goal, target: null })} />}
+        {step === "level" && <Choices items={LEVELS.map((l) => ({ value: l, title: t.level.names[l], body: t.level.blurbs[l] }))} value={d.level} onChange={(level) => set({ level })} />}
         {step === "place" && <><PlacePicker value={d.place} onChange={(p) => set({ place: p as Equipment })} />{d.place === "basic" && <div className="gl-surf" style={{ marginTop: 14 }}><GearPicker value={d.gear} onChange={(g) => set({ gear: g as Gear[] })} /></div>}</>}
-        {step === "days" && <div className="gl-surf" style={{ display: "grid", gap: 16 }}><DayPicker days={d.days} onChange={(days) => set({ days })} /><p style={{ margin: 0, textAlign: "center" }}><b style={{ fontSize: 26 }}>{d.days.length}</b> <span className="gl-note">{o.daysLabel}</span></p><p className="gl-note" style={{ margin: 0, textAlign: "center" }}>{d.days.length === 0 ? o.daysNone : d.days.length > 5 ? o.daysMany : o.daysGood}</p></div>}
+        {step === "days" && <div className="gl-surf" style={{ display: "grid", gap: 16 }}><DayPicker days={d.days} onChange={(days) => set({ days })} /><p style={{ margin: 0, textAlign: "center" }}><b style={{ fontSize: 26 }}>{d.days.length}</b> <span className="gl-note">{o.daysLabel}</span></p><p className="gl-note" style={{ margin: 0, textAlign: "center" }}>{hint}</p></div>}
         {step === "limits" && <><div className="gl-chips">{LIMITATIONS.map((l) => <button key={l} type="button" className="gl-chip" aria-pressed={d.limits.includes(l)} onClick={() => set({ limits: d.limits.includes(l) ? d.limits.filter((x) => x !== l) : [...d.limits, l] })}>{t.profile.limitTags[l] ?? l}</button>)}</div><p className="wp-note wp-note--warm" style={{ marginTop: 18 }}><Icon name="info" size={18} /><span>{o.medical}</span></p></>}
         {step === "body" && (
           <div className="gl-surf">

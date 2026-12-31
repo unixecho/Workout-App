@@ -50,8 +50,8 @@ export async function completeOnboarding(raw: CompleteOnboardingInput): Promise<
   // The plan first and the handle last: `handle` marks onboarding as finished,
   // so a failure half-way leaves the person in onboarding, not in an empty app.
   const data = await loadPlannerData(supabase, user.id);
-  const training = { goal: input.goal, equipment: input.equipment, limitations: input.limitations, gear: input.gear };
-  const week = generateWeek(input.goal, input.activeDays).map((day) => ({ day, session: day.isRestDay ? null : buildSession(day, training, data) }));
+  const training = { goal: input.goal, equipment: input.equipment, limitations: input.limitations, gear: input.gear, level: input.experience, daysPerWeek: core.days_per_week };
+  const week = generateWeek(input.goal, input.activeDays, input.experience).map((day) => ({ day, session: day.isRestDay ? null : buildSession(day, training, data) }));
 
   const { data: available } = await supabase.rpc("is_handle_available", { check_handle: handle });
   if (available === false) return { error: "taken" };
@@ -77,7 +77,7 @@ export async function completeOnboarding(raw: CompleteOnboardingInput): Promise<
 
   // Coach data lives in newer columns; never let it block a finished onboarding.
   await Promise.all([
-    supabase.from("profiles").update({ why: input.why, gear: input.gear, timezone: now.tz }).eq("user_id", user.id),
+    supabase.from("profiles").update({ why: input.why, gear: input.gear, timezone: now.tz, experience: input.experience, experience_at: new Date().toISOString() }).eq("user_id", user.id),
     supabase.from("fuel_items").insert(starterKinds().map((kind, sort) => {
       const p = presetFor(kind, body);
       return { user_id: user.id, kind, unit: p.unit, daily_target: p.dailyTarget, step: p.step, remind_hours: p.remindHours, sort };

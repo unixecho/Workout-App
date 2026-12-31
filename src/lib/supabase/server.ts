@@ -1,4 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createTokenClient } from "@supabase/supabase-js";
+import { appRequest } from "@/lib/server/app-request";
 import { cookies } from "next/headers";
 
 /**
@@ -7,6 +9,12 @@ import { cookies } from "next/headers";
  * only client reads/writes should go through outside of `lib/supabase/admin.ts`.
  */
 export async function createClient() {
+  const app = appRequest();
+  if (app) return createTokenClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    global: { headers: app.token ? { Authorization: `Bearer ${app.token}` } : {} },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
   const cookieStore = await cookies();
 
   return createServerClient(

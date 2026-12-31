@@ -4,7 +4,7 @@ import { contentSecurityPolicy } from "@/lib/server/csp";
 
 /** Pages anyone may open. Everything else needs a session (a guest one counts). */
 const PUBLIC_EXACT = new Set(["/", "/robots.txt", "/sitemap.xml", "/opengraph-image", "/offline"]);
-const PUBLIC_PREFIXES = ["/onboarding", "/auth", "/legal", "/library", "/api/cron", "/.well-known"];
+const PUBLIC_PREFIXES = ["/onboarding", "/auth", "/legal", "/library", "/api/cron", "/api/app", "/.well-known"];
 export const isPublicPath = (path: string) => PUBLIC_EXACT.has(path) || PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /**
@@ -13,6 +13,8 @@ export const isPublicPath = (path: string) => PUBLIC_EXACT.has(path) || PUBLIC_P
  */
 export function isCrossSiteWrite(request: Pick<NextRequest, "method" | "headers" | "nextUrl">): boolean {
   if (!request.nextUrl.pathname.startsWith("/api/") || ["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
+  // The installed app: cookies mean nothing there, only its token does.
+  if (request.nextUrl.pathname.startsWith("/api/app/")) return false;
   const origin = request.headers.get("origin");
   if (!origin) return false; // not a browser page: the route's own auth decides
   try {

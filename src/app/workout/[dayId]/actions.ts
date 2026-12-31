@@ -12,15 +12,23 @@ import { addDays, daysBetween, localNow, startOfLocalDay, weekStartOf } from "@/
 import * as v from "@/lib/validation";
 import type { z } from "zod";
 
-/** Find or create the in-progress log for this plan day. */
-export async function ensureWorkoutLog(planDayId: string): Promise<string> {
+/** A workout left open longer than this is over: the next one starts fresh. */
+const OPEN_HOURS = 18;
+
+/**
+ * Find or create the in-progress log for this plan day. A workout trained
+ * without reception arrives later with the id and start time the phone gave it.
+ */
+export async function ensureWorkoutLog(planDayId: string, trained?: { id: string; startedAt: string } | null): Promise<string> {
   const { supabase, user } = await requireUser();
   const day = parse(v.uuid, planDayId);
+  const id = trained ? parse(v.uuid, trained.id) : null;
+  const startedAt = new Date(parse(v.recentTime, trained?.startedAt ?? new Date().toISOString()));
   const { data: existing } = await supabase
     .from("workout_logs").select("id").eq("user_id", user.id).eq("plan_day_id", day).eq("status", "in_progress")
-    .order("started_at", { ascending: false }).limit(1).maybeSingle();
+    .gte("started_at", new Date(startedAt.getTime() - OPEN_HOURS * 3_600_000).toISOString()).order("started_at", { ascending: false }).limit(1).maybeSingle();
   if (existing) return existing.id;
-  const { data: created, error } = await supabase.from("workout_logs").insert({ user_id: user.id, plan_day_id: day, status: "in_progress" }).select("id").single();
+  const { data: created, error } = await supabase.from("workout_logs").insert({ ...(id && { id, started_at: startedAt.toISOString() }), user_id: user.id, plan_day_id: day, status: "in_progress" }).select("id").single();
   check(error, "start workout");
   return created!.id;
 }
@@ -48,6 +56,7 @@ export interface WorkoutResult {
   minutes: number;
   reps: number;
   volumeKg: number;
+  late?: boolean; // finished without reception: streak, records and badges follow
 }
 
 /**
@@ -55,9 +64,10 @@ export interface WorkoutResult {
  * records, streak and badges are all computed here from the log, and written
  * with the service role (their owner can read them, not write them).
  */
-export async function completeWorkout(workoutLogId: string): Promise<WorkoutResult> {
+export async function completeWorkout(workoutLogId: string, finishedAt?: string | null): Promise<WorkoutResult> {
   const { supabase, user } = await requireUser();
   const logId = parse(v.uuid, workoutLogId);
+  const end = Math.min(Date.now(), Date.parse(parse(v.recentTime, finishedAt ?? new Date().toISOString())));
   const tz = await getTimeZone();
   const admin = createAdminClient();
 
@@ -76,12 +86,12 @@ export async function completeWorkout(workoutLogId: string): Promise<WorkoutResu
   const reps = Math.min(20_000, allSets.reduce((n, s) => n + (s.reps ?? 0), 0));
   const volumeKg = Math.round(allSets.reduce((n, s) => n + (s.weight ?? 0) * (s.reps ?? 0), 0));
   // A workout left open overnight did not take 14 hours.
-  const seconds = Math.min(4 * 3600, Math.max(60, Math.round((Date.now() - Date.parse(log.started_at)) / 1000)));
+  const seconds = Math.min(4 * 3600, Math.max(60, Math.round((end - Date.parse(log.started_at)) / 1000)));
 
   // Claim it. Only one call can move it out of "in progress", so a double tap
   // or a retry never credits the streak or publishes twice.
   const { data: claimed, error: claimError } = await admin
-    .from("workout_logs").update({ status: "complete", completed_at: new Date().toISOString(), duration_seconds: seconds, total_reps: reps })
+    .from("workout_logs").update({ status: "complete", completed_at: new Date(Math.max(end, Date.parse(log.started_at))).toISOString(), duration_seconds: seconds, total_reps: reps })
     .eq("id", logId).eq("user_id", user.id).eq("status", "in_progress").select("id");
   check(claimError, "complete workout");
   const minutes = Math.round(seconds / 60);

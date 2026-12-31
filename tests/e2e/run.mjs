@@ -57,7 +57,7 @@ async function run(browser, lang) {
   await look("hello");
   await button(w.start).click();
   const next = page.locator(".gl-btn--main").last();
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.waitForTimeout(250);
     for (const field of await page.locator("input.gl-field, textarea.gl-field").all()) if (!(await field.inputValue())) await field.fill(w.name);
     const picks = page.locator(".pick");

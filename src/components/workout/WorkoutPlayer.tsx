@@ -10,6 +10,7 @@ import { Icon } from "@/components/glass/Icon";
 import { toast } from "@/components/glass/controls";
 import { Sheet } from "@/components/Sheet";
 import type { Suggestion } from "@/lib/coach/progression";
+import { siteHost } from "@/lib/device";
 import { useI18n } from "@/lib/i18n/client";
 import { formatDate, formatNumber } from "@/lib/i18n/format";
 import { isRtl } from "@/lib/i18n";
@@ -402,7 +403,7 @@ function Finished({ result, title, exercises, unit, isGuest, onRate, onDone }: {
     setSharing(true);
     try {
       const lines = [...(result.streak > 1 ? [`🔥 ${t.player.streakNow(result.streak)}`] : []), ...result.records.map((r) => `🏆 ${r.exercise} — ${weightText(r.weight, unit, t)}`), ...badges.map((b) => `🏅 ${b.name}`)];
-      const how = await shareImage(await drawCard({ headline: title, tiles, lines, footer: t.share.footer(window.location.host), rtl: isRtl(locale) }), t.share.text(title));
+      const how = await shareImage(await drawCard({ headline: title, tiles, lines, footer: t.share.footer(siteHost()), rtl: isRtl(locale) }), t.share.text(title));
       if (how === "saved") toast(t.share.saved, "ok");
     } catch { toast(t.common.failed, "bad"); }
     setSharing(false);
@@ -416,6 +417,7 @@ function Finished({ result, title, exercises, unit, isGuest, onRate, onDone }: {
           <p className="gl-note" style={{ margin: "4px 0 0", fontSize: 15 }}>{title}</p>
         </div>
         <div className="tiles gl-rise" style={{ animationDelay: ".08s" }}>{tiles.map((x) => <div className="tile" key={x.label}><b>{x.value}</b><span>{x.label}</span></div>)}</div>
+        {result.late && <p className="wp-note" style={{ margin: 0 }}><Icon name="info" size={18} /><span>{t.offline.workoutSaved}</span></p>}
         {result.streak > 0 && <div className="gl-surf gl-surf--warm gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".14s" }}><span className="gl-chipicon gl-chipicon--warm"><Icon name="flame" /></span><span><b>{t.player.streakNow(result.streak)}</b>{result.frozeDays > 0 && <span className="gl-note" style={{ display: "block" }}>{t.player.frozeDays(result.frozeDays)}</span>}</span></div>}
         {result.records.map((r) => <div key={r.exercise} className="gl-surf gl-surf--accent gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".2s" }}><span className="gl-chipicon"><Icon name="trophy" /></span><span style={{ flex: 1 }}><span className="gl-note" style={{ display: "block" }}>{t.player.newRecord}</span><b>{r.exercise}</b></span><b dir="ltr">{weightText(r.weight, unit, t)}</b></div>)}
         {badges.map((b) => <div key={b.key} className="gl-surf gl-rise" style={{ display: "flex", gap: 12, alignItems: "center", animationDelay: ".26s" }}><span className="gl-chipicon gl-chipicon--ok" aria-hidden>🏅</span><span style={{ flex: 1 }}><b>{b.name}</b><span className="gl-note" style={{ display: "block" }}>{b.description}</span></span><span className="gl-pill gl-pill--ok">{t.player.newBadge}</span></div>)}

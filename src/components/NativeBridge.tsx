@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { siteHost } from "@/lib/device";
 import { ownPath } from "@/lib/own-path";
 import { isNativeApp, platform } from "@/lib/native";
 
@@ -26,7 +27,7 @@ export function NativeBridge() {
           void Browser.close().catch(() => undefined);
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose
           window.location.assign(`/auth/callback${link.search}`);
-        } else if (link.host === window.location.host) {
+        } else if (link.host === siteHost()) {
           const path = ownPath(link.pathname + link.search);
           if (path) router.push(path);
         }

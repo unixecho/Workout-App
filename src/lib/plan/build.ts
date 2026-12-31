@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Equipment, Goal, GeneratedDay } from "./generate";
+import { asLevel, type Level } from "./level";
 import { estimateMinutes, selectSessionExercises, type ExerciseRow } from "./exercises";
 
 export interface TrainingProfile {
@@ -8,6 +9,13 @@ export interface TrainingProfile {
   equipment: Equipment;
   limitations: string[];
   gear: string[];
+  level: Level;
+  daysPerWeek: number;
+}
+
+/** A row of `profiles` → what the planner needs. */
+export function trainingOf(p: { goal: string; equipment?: string | null; limitations?: string[] | null; gear?: string[] | null; experience?: string | null; weekday_availability?: number[] | null }): TrainingProfile {
+  return { goal: p.goal as Goal, equipment: (p.equipment ?? "none") as Equipment, limitations: p.limitations ?? [], gear: p.gear ?? [], level: asLevel(p.experience), daysPerWeek: p.weekday_availability?.length ?? 3 };
 }
 
 /** The library plus what this person's swaps and picks taught the coach. */
@@ -27,6 +35,7 @@ export type PlannerData = Awaited<ReturnType<typeof loadPlannerData>>;
 export function buildSession(day: Pick<GeneratedDay, "focusMuscles">, profile: TrainingProfile, data: PlannerData, place?: Equipment | null) {
   const exercises = selectSessionExercises(
     day.focusMuscles, profile.goal, place ?? profile.equipment, profile.limitations, data.library, data.taste, profile.gear,
+    { level: profile.level, daysPerWeek: profile.daysPerWeek },
   );
   return { exercises, minutes: exercises.length ? estimateMinutes(exercises) : null };
 }

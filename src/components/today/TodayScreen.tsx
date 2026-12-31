@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { trainElsewhere } from "@/app/(tabs)/plan/actions";
+import { regenerateWeek, trainElsewhere } from "@/app/(tabs)/plan/actions";
+import { updateTraining } from "@/app/(tabs)/profile/actions";
 import { FuelStrip } from "@/components/fuel/FuelStrip";
 import { GlassHeader, ProfileButton } from "@/components/glass/Header";
 import { Icon } from "@/components/glass/Icon";
+import { toast } from "@/components/glass/controls";
 import { GetApp } from "@/components/GetApp";
 import { SaveProgress } from "@/components/guest/SaveProgress";
 import { ReminderSync } from "@/components/ReminderSync";
@@ -17,6 +19,7 @@ import type { PlanDay } from "@/lib/data";
 import { weekdayDisplayOrder } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/client";
 import type { Equipment } from "@/lib/plan/generate";
+import type { Level } from "@/lib/plan/level";
 import { useRun } from "@/lib/use-run";
 
 export type WeekTileState = "completed" | "today" | "upcoming" | "rest" | "missed";
@@ -28,9 +31,11 @@ export function TodayScreen(p: {
   day: PlanDay | null; state: "todo" | "open" | "done"; minutes: number | null; exercisesDone: number; exercisesTotal: number;
   weekTiles: WeekTileState[]; weekNumbers: number[]; todayIdx: number; hour: number; place: Equipment; fuel: FuelItem[];
   badge: { name: string; toGo: number; frac: number } | null; feed: { id: string; name: string; text: string; when: string }[]; guestPrompt: boolean; isGuest: boolean; hasTrained: boolean; extra: PlanDay | null;
+  offer: "up" | "ease" | null; level: Level;
 }) {
   const { locale, t } = useI18n();
   const [moving, setMoving] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [busy, run] = useRun();
   const rest = !p.day || p.day.is_rest_day;
   const title = p.day?.session_title ? (t.content.dayTitles[p.day.session_title] ?? p.day.session_title) : "";
@@ -57,6 +62,17 @@ export function TodayScreen(p: {
           </div>
           {p.extra && <Link href={`/workout/${p.extra.id}`} className="gl-btn gl-btn--soft gl-btn--wide" style={{ marginTop: 14 }}><Icon name="play" size={18} />{t.plan.trainNow}</Link>}
         </section>
+
+        {p.offer && !answered && (
+          <section className="gl-surf gl-rise">
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{p.offer === "up" ? t.level.upTitle : t.level.easeTitle}</h2>
+            <p style={{ margin: "3px 0 14px", fontSize: 15, lineHeight: 1.45, color: "var(--ink-dim)" }}>{p.offer === "up" ? t.level.upBody : t.level.easeBody}</p>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" className="gl-btn gl-btn--soft" style={{ flex: 1 }} disabled={busy} onClick={() => run(async () => { await updateTraining({ experience: p.offer === "up" ? "regular" : "returning" }); await regenerateWeek(true); setAnswered(true); toast(t.profile.weekRebuilt, "ok"); })}>{p.offer === "up" ? t.level.upYes : t.level.easeYes}</button>
+              <button type="button" className="gl-btn" disabled={busy} onClick={() => { setAnswered(true); if (p.offer === "up") run(() => updateTraining({ experience: p.level })); }}>{t.level.upNo}</button>
+            </div>
+          </section>
+        )}
 
         {!rest && (
           <section className="gl-surf gl-rise" style={{ animationDelay: ".05s" }}>

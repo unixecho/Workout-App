@@ -4,6 +4,7 @@ import type { CoachContext } from "@/lib/coach/nudges";
 import type { FuelItem } from "@/lib/coach/fuel";
 import type { PlanDay } from "@/lib/data";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { usualGap } from "@/lib/plan/level";
 import { liveStreak } from "@/lib/streak";
 import { daysBetween } from "@/lib/time";
 import type { FuelKind, Tone } from "@/lib/validation";
@@ -52,6 +53,7 @@ export function coachContext(rows: CoachRows, locale: Locale, now: { date: strin
     trainingOn: nudges && prefs?.workout_reminder_enabled !== false, streakOn: nudges && prefs?.streak_risk_enabled !== false, fuelOn: nudges && prefs?.fuel_enabled !== false,
     streak: streak ? liveStreak({ current: streak.current_streak, longest: streak.longest_streak ?? 0, freezes: streak.freeze_count ?? 0, last: streak.last_credited_date }, now.date, profile.weekday_availability ?? []) : 0,
     daysSinceLast: rows.lastWorkout ? daysBetween(rows.lastWorkout, now.date) : null,
+    usualGap: usualGap(profile.weekday_availability ?? []),
     today: today && !today.is_rest_day ? { title: name(today) ?? t.stats.workoutFallback, minutes: today.est_duration_min ?? 45, state: rows.todayState } : null,
     nextTitle: name(next ?? undefined), fuel: rows.fuel,
   };

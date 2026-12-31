@@ -6,6 +6,7 @@ import { blockUser, cancelRequest, pokeFriend, removeFriend, reportUser, respond
 import { GlassHeader, ProfileButton } from "@/components/glass/Header";
 import { Icon } from "@/components/glass/Icon";
 import { Seg, toast } from "@/components/glass/controls";
+import { SaveProgress } from "@/components/guest/SaveProgress";
 import { Sheet } from "@/components/Sheet";
 import type { FeedItem } from "@/lib/feed";
 import { useI18n } from "@/lib/i18n/client";
@@ -18,7 +19,19 @@ export interface FriendCard { userId: string; handle: string; name: string; stre
 type Found = { user_id: string; handle: string; display_name: string | null };
 const REASONS = ["name", "harassment", "spam", "other"] as const;
 
-export function FriendsScreen({ feed, people, userId, name }: { feed: FeedItem[]; people: FriendCard[]; userId: string; name: string }) {
+/** Friends need someone who can be found again, so a guest saves their progress first. */
+export function FriendsTab({ name, member }: { name: string; member: { feed: FeedItem[]; people: FriendCard[]; userId: string } | null }) {
+  const { t } = useI18n();
+  if (member) return <FriendsScreen {...member} name={name} />;
+  return (
+    <main className="gl-page">
+      <GlassHeader title={t.friendsScreen.title} actions={<ProfileButton name={name} />} />
+      <div className="gl-stack"><SaveProgress reason="friends" /></div>
+    </main>
+  );
+}
+
+function FriendsScreen({ feed, people, userId, name }: { feed: FeedItem[]; people: FriendCard[]; userId: string; name: string }) {
   const { locale, t } = useI18n();
   const f = t.friendsScreen;
   const [tab, setTab] = useState<"activity" | "friends">("activity");

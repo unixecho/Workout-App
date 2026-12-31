@@ -22,6 +22,7 @@ export interface CoachContext {
   fuelOn: boolean;
   streak: number;
   daysSinceLast: number | null; // null = never trained
+  usualGap: number; // longest normal pause: 7 for someone who trains once a week
   today: { title: string; minutes: number; state: "todo" | "open" | "done" } | null; // null = rest day
   nextTitle: string | null;
   fuel: FuelItem[];
@@ -62,7 +63,7 @@ export function planDay(c: CoachContext): Nudge[] {
     const s = { title: c.today.title, minutes: c.today.minutes, streak: c.streak, why: c.why, name: c.name };
     const training: Nudge[] = [];
     if (c.trainingOn) {
-      const away = c.daysSinceLast !== null && c.daysSinceLast >= 4;
+      const away = c.daysSinceLast !== null && c.daysSinceLast > Math.max(3, c.usualGap);
       const morningHour = Math.max(c.quietEnd, 8);
       if (away) training.push({ key: "missed", hour: morningHour, kind: "training", url, ...copy.missed[c.tone]({ ...s, days: c.daysSinceLast! }) });
       else if (c.tone !== "gentle" && c.reminderHour - morningHour >= 3) training.push({ key: "morning", hour: morningHour, kind: "training", url, ...copy.morning[c.tone](s) });
@@ -107,7 +108,7 @@ export function coachLine(c: CoachContext, hour: number): Line & { kind: "traini
   const s = { title: c.today.title, minutes: c.today.minutes, streak: c.streak, why: c.why, name: c.name };
   if (c.today.state === "done") return { kind: "done", ...copy.done(s) };
   if (c.today.state === "open") return { kind: "training", ...copy.resume(s) };
-  if (c.daysSinceLast !== null && c.daysSinceLast >= 4) return { kind: "missed", ...copy.missed[c.tone]({ ...s, days: c.daysSinceLast }) };
+  if (c.daysSinceLast !== null && c.daysSinceLast > Math.max(3, c.usualGap)) return { kind: "missed", ...copy.missed[c.tone]({ ...s, days: c.daysSinceLast }) };
   if (c.streak >= 2 && hour >= 18) return { kind: "streak", ...copy.streakRisk[c.tone](s) };
   if (hour >= c.reminderHour) return { kind: "training", ...copy.time[c.tone](s) };
   return { kind: "training", ...copy.morning[c.tone](s) };

@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "mobile/www/**",
+    "android/**",
+    "ios/**",
     // This repo's non-app design artifacts:
     "claude design/**",
   ]),

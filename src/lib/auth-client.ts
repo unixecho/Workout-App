@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
+import { forgetDevice } from "@/lib/device";
 import { isNativeApp } from "@/lib/native";
 
 export type Provider = "google" | "apple";
@@ -42,6 +43,7 @@ export async function continueAsGuest(): Promise<boolean> {
 
 export async function signOut() {
   await createClient().auth.signOut({ scope: "local" });
+  await forgetDevice();
   // A full load: nothing of the previous person stays in memory.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose
   window.location.assign("/");

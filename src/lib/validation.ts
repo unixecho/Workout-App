@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LEVELS } from "@/lib/plan/level";
 
 /**
  * Every value that reaches the server from a browser is checked here first.
@@ -23,11 +24,14 @@ const num = (min: number, max: number) => z.number().finite().min(min).max(max);
 const int = (min: number, max: number) => num(min, max).int();
 
 export const uuid = z.uuid();
+/** A moment in the last seven days: what a phone may report once it is back online. */
+export const recentTime = z.iso.datetime().refine((t) => { const age = Date.now() - Date.parse(t); return age > -300_000 && age < 7 * 86_400_000; });
 export const uuids = z.array(uuid).max(100);
 export const handle = z.string().trim().toLowerCase().regex(/^[a-z0-9_.]{3,30}$/);
 export const displayName = text(40);
 export const goal = z.enum(["lose_weight", "build_muscle", "get_stronger", "endurance", "stay_healthy"]);
 export const equipment = z.enum(["none", "park", "basic", "full_gym"]);
+export const experience = z.enum(LEVELS);
 export const visibility = z.enum(["friends", "private"]);
 export const units = z.enum(["metric", "imperial"]);
 export const limitations = z.array(text(40)).max(12);
@@ -44,6 +48,7 @@ export const onboarding = z.object({
   weightKg: weightKg.nullable(),
   unitPref: units,
   goal,
+  experience: experience.default("regular"),
   targetWeightKg: weightKg.nullable(),
   activeDays: z.array(z.boolean()).length(7).refine((d) => d.some(Boolean)),
   equipment,

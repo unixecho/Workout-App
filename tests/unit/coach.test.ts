@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isBehind, presetFor, suggestedKinds } from "@/lib/coach/fuel";
 import { coachLine, isQuiet, planDay, type CoachContext } from "@/lib/coach/nudges";
-import { estimateOneRepMax, newRecords, normalizeSets, suggest, type Target } from "@/lib/coach/progression";
+import { usualGap } from "@/lib/plan/level";
+import { estimateOneRepMax, newRecords, normalizeSets, suggest as suggestOn, type PastSession, type Target } from "@/lib/coach/progression";
 
+const suggest = (t: Target, h: PastSession[], today = "2026-01-04") => suggestOn(t, h, today);
 const bench: Target = { doseType: "reps", sets: 3, repsMin: 8, repsMax: 12, seconds: null, load: "barbell" };
 const did = (reps: number, weight?: number, sets = 3, effort: number | null = null) => ({ date: "2026-01-01", effort, sets: Array.from({ length: sets }, () => ({ reps, weight })) });
 
@@ -27,6 +29,19 @@ test("two sessions under the range back the weight off", () => {
   assert.ok(back.weight! < 60 && back.weight! >= 52.5);
 });
 
+test("once a week is a rhythm, not a miss", () => {
+  assert.equal(coachLine({ ...base, daysSinceLast: 7, usualGap: 7 }, 9).kind, "training");
+  assert.equal(coachLine({ ...base, daysSinceLast: 8, usualGap: 7 }, 9).kind, "missed");
+  assert.equal(coachLine({ ...base, daysSinceLast: 4, usualGap: 3 }, 9).kind, "missed");
+  assert.deepEqual([usualGap([2]), usualGap([0, 2, 4]), usualGap([0, 1, 2, 3, 4]), usualGap([])], [7, 3, 3, 7]);
+});
+
+test("after a long pause the weight starts lower", () => {
+  assert.deepEqual([suggest(bench, [did(12, 100)], "2026-01-25").reason, suggest(bench, [did(12, 100)], "2026-01-25").weight], ["comeback", 90]);
+  assert.equal(suggest(bench, [did(12, 100)], "2026-08-01").weight, 70);
+  assert.equal(suggest(bench, [did(12, 100)], "2026-01-15").reason, "add_weight");
+});
+
 test("bodyweight adds reps, holds add seconds", () => {
   assert.deepEqual([suggest({ ...bench, load: "bodyweight" }, [did(12)]).weight, suggest({ ...bench, load: "bodyweight" }, [did(12)]).reps], [null, 13]);
   const plank = suggest({ doseType: "time", sets: 3, repsMin: null, repsMax: null, seconds: 30, load: "bodyweight" }, [{ date: "x", sets: [{ seconds: 30 }, { seconds: 31 }, { seconds: 30 }] }]);
@@ -43,7 +58,7 @@ test("records need something to beat, and old logs still read", () => {
 
 const base: CoachContext = {
   locale: "en", tone: "coach", name: "Dana", why: "Keep up with my kids", quietStart: 22, quietEnd: 8, reminderHour: 17, trainingOn: true, streakOn: true, fuelOn: true,
-  streak: 5, daysSinceLast: 1, today: { title: "Legs", minutes: 45, state: "todo" }, nextTitle: "Push", fuel: [],
+  streak: 5, daysSinceLast: 1, usualGap: 3, today: { title: "Legs", minutes: 45, state: "todo" }, nextTitle: "Push", fuel: [],
 };
 const water = { id: "w", kind: "water" as const, name: null, unit: "ml" as const, dailyTarget: 2500, step: 250, remindHours: [7, 10, 13, 16, 19, 23], total: 0 };
 

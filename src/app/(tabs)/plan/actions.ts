@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { generateWeek, type Equipment, type Goal } from "@/lib/plan/generate";
-import { buildSession, loadPlannerData } from "@/lib/plan/build";
+import { generateWeek, type Equipment } from "@/lib/plan/generate";
+import { buildSession, loadPlannerData, trainingOf } from "@/lib/plan/build";
 import { ActionError, check, getLocalNow, parse, rateLimit, requireUser } from "@/lib/server/guard";
 import { startOfLocalDay, weekStartOf } from "@/lib/time";
 import * as v from "@/lib/validation";
@@ -31,8 +31,8 @@ export async function regenerateWeek(full = false) {
     .gte("completed_at", startOfLocalDay(weekStartOf(now.date), now.tz).toISOString());
   const completed = new Set((doneLogs ?? []).map((l) => l.plan_day_id));
 
-  const fresh = generateWeek(profile.goal as Goal, Array.from({ length: 7 }, (_, i) => (profile.weekday_availability ?? []).includes(i)));
-  const training = { goal: profile.goal as Goal, equipment: profile.equipment as Equipment, limitations: profile.limitations ?? [], gear: profile.gear ?? [] };
+  const training = trainingOf(profile);
+  const fresh = generateWeek(training.goal, Array.from({ length: 7 }, (_, i) => (profile.weekday_availability ?? []).includes(i)), training.level);
   const days = (plan.plan_days as { id: string; day_of_week: number; equipment: Equipment | null }[])
     .filter((d) => (full || d.day_of_week >= now.weekday) && !completed.has(d.id));
 
@@ -90,7 +90,7 @@ export async function trainElsewhere(planDayId: string, place: string) {
   if (open?.some((l) => (l.exercise_logs as unknown[]).length > 0)) throw new ActionError("forbidden");
   const session = buildSession(
     { focusMuscles: day.focus_muscles },
-    { goal: profile.goal as Goal, equipment: profile.equipment as Equipment, limitations: profile.limitations ?? [], gear: profile.gear ?? [] },
+    trainingOf(profile),
     data, equipment,
   );
   if (!session.exercises.length) throw new ActionError("failed");

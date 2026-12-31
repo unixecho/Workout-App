@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { appRequest } from "@/lib/server/app-request";
 import { asLocale, getDictionary, negotiateLocale, LOCALE_COOKIE, type Locale } from "./index";
 
 /**
@@ -8,6 +9,8 @@ import { asLocale, getDictionary, negotiateLocale, LOCALE_COOKIE, type Locale } 
  * a language by hand in Profile.
  */
 export async function getLocale(): Promise<Locale> {
+  const app = appRequest();
+  if (app) return app.locale;
   const store = await cookies();
   const chosen = asLocale(store.get(LOCALE_COOKIE)?.value);
   if (chosen) return chosen;

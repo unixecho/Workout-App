@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import type { ZodType } from "zod";
+import { appRequest } from "@/lib/server/app-request";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localNow, safeTimeZone, TZ_COOKIE } from "@/lib/time";
@@ -18,6 +19,8 @@ export class ActionError extends Error {
 
 /** One auth check per request, shared by layout, page and actions. */
 export const getSession = cache(async () => {
+  const app = appRequest();
+  if (app) return (app.session ??= createClient().then(async (supabase) => ({ supabase, user: app.token ? (await supabase.auth.getUser(app.token)).data.user : null })));
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   return { supabase, user };
@@ -60,6 +63,8 @@ export async function rateLimit(key: string, max: number, windowSeconds: number)
 }
 
 export async function getTimeZone() {
+  const app = appRequest();
+  if (app) return safeTimeZone(app.tz);
   return safeTimeZone((await cookies()).get(TZ_COOKIE)?.value);
 }
 

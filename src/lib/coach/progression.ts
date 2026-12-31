@@ -1,4 +1,5 @@
 import type { LoadKind } from "@/lib/plan/gear";
+import { LONG_BREAK_DAYS } from "@/lib/plan/level";
 
 /**
  * Next-session targets from what was actually lifted (double progression, the
@@ -8,7 +9,7 @@ import type { LoadKind } from "@/lib/plan/gear";
 export interface LoggedSet { reps?: number; seconds?: number; weight?: number }
 export interface PastSession { date: string; sets: LoggedSet[]; effort?: number | null } // newest first
 export interface Target { doseType: "reps" | "time"; sets: number; repsMin: number | null; repsMax: number | null; seconds: number | null; load: LoadKind }
-export type Reason = "first" | "add_weight" | "add_reps" | "repeat" | "back_off" | "add_time" | "easy_jump";
+export type Reason = "first" | "add_weight" | "add_reps" | "repeat" | "back_off" | "add_time" | "easy_jump" | "comeback";
 export interface Suggestion {
   reason: Reason;
   weight: number | null; // kg
@@ -34,7 +35,13 @@ export function topWeight(sets: LoggedSet[]): number | null {
   return w > 0 ? w : null;
 }
 
-export function suggest(target: Target, history: PastSession[]): Suggestion {
+/** After a long pause the old weight is a bad first guess. */
+function comebackFactor(last: string, today: string): number | null {
+  const days = (Date.parse(today) - Date.parse(last)) / 86_400_000;
+  return days >= 180 ? 0.7 : days >= 60 ? 0.8 : days >= LONG_BREAK_DAYS ? 0.9 : null;
+}
+
+export function suggest(target: Target, history: PastSession[], today = new Date().toISOString()): Suggestion {
   const past = history.filter((h) => h.sets.length > 0);
   const last = past[0];
   const min = target.repsMin ?? 8;
@@ -58,6 +65,8 @@ export function suggest(target: Target, history: PastSession[]): Suggestion {
   const step = STEP[target.load];
   const hit = (goal: number) => didAllSets && low >= goal;
 
+  const comeback = comebackFactor(last.date, today);
+  if (weight && comeback) return { reason: "comeback", weight: Math.min(weight, roundTo(weight * comeback, step)), reps: min, seconds: null, last: summary };
   if (weight) {
     if (hit(max) && last.effort !== 3) {
       // Easy and at the top: a jump of about 5 %, never under one step.
@@ -71,6 +80,7 @@ export function suggest(target: Target, history: PastSession[]): Suggestion {
     return { reason: "add_reps", weight, reps: Math.min(max, low + 1), seconds: null, last: summary };
   }
 
+  if (comeback) return { reason: "comeback", weight: null, reps: Math.max(1, Math.min(min, Math.round(low * comeback))), seconds: null, last: summary };
   // Bodyweight: reps are the load, so the range is a floor rather than a cap.
   if (!didAllSets || low < min || last.effort === 3) return { reason: "repeat", weight: null, reps: Math.max(min, Math.min(low, max)), seconds: null, last: summary };
   return { reason: "add_reps", weight: null, reps: Math.min(max * 2, low + (last.effort === 1 ? 2 : 1)), seconds: null, last: summary };

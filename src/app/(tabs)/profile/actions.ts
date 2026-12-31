@@ -18,18 +18,20 @@ export async function updateBodyStats(age: number | null, heightCm: number | nul
 }
 
 /** Training-affecting settings (FD §10). The UI offers to rebuild the week afterwards. */
-export async function updateTraining(fields: { goal?: string; weekdayAvailability?: number[]; equipment?: string; gear?: string[]; limitations?: string[] }) {
+export async function updateTraining(fields: { goal?: string; weekdayAvailability?: number[]; equipment?: string; gear?: string[]; limitations?: string[]; experience?: string }) {
   const update: Record<string, unknown> = {};
   if (fields.goal !== undefined) update.goal = parse(v.goal, fields.goal);
   if (fields.equipment !== undefined) update.equipment = parse(v.equipment, fields.equipment);
   if (fields.gear !== undefined) update.gear = parse(v.gear, fields.gear);
   if (fields.limitations !== undefined) update.limitations = parse(v.limitations, fields.limitations);
+  // The date counts workouts since this answer, for the next offer.
+  if (fields.experience !== undefined) Object.assign(update, { experience: parse(v.experience, fields.experience), experience_at: new Date().toISOString() });
   if (fields.weekdayAvailability !== undefined) {
     const days = parse(v.weekdays, fields.weekdayAvailability);
     update.weekday_availability = days;
     update.days_per_week = days.length;
   }
-  if (Object.keys(update).length) await saveProfile(update);
+  if (Object.keys(update).length) await saveProfile(update, "/today");
 }
 
 export async function updateUnits(pref: "metric" | "imperial") {

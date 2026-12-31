@@ -6,6 +6,7 @@ import { Icon } from "@/components/glass/Icon";
 import { toast } from "@/components/glass/controls";
 import { Sheet } from "@/components/Sheet";
 import { isRtl } from "@/lib/i18n";
+import { siteHost } from "@/lib/device";
 import { useI18n } from "@/lib/i18n/client";
 import { formatNumber } from "@/lib/i18n/format";
 import { drawCard, shareImage } from "@/lib/share";
@@ -21,7 +22,7 @@ export function BadgesScreen({ tiles, earnedCount, totalCount }: { tiles: BadgeT
   const share = async (badge: BadgeTile) => {
     setSharing(true);
     try {
-      const card = await drawCard({ headline: badge.name, tiles: [], lines: [badge.description], footer: t.share.footer(window.location.host), rtl: isRtl(locale) });
+      const card = await drawCard({ headline: badge.name, tiles: [], lines: [badge.description], footer: t.share.footer(siteHost()), rtl: isRtl(locale) });
       const how = await shareImage(card, t.share.text(badge.name));
       if (how === "saved") toast(t.share.saved, "ok");
     } catch { toast(t.common.failed, "bad"); }
