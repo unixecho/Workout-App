@@ -71,3 +71,38 @@ begin
 end $$;
 revoke execute on function public.is_handle_available(text) from public, anon;
 grant execute on function public.is_handle_available(text) to authenticated, service_role;
+
+-- Everyone may write their own rows, but nobody may fill the database: a
+-- day's worth per person, far above what training needs. The server's own
+-- writes have no person and are not counted.
+create or replace function public.cap_writes()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_rows integer;
+  v_count integer;
+begin
+  if v_user is null then return null; end if;
+  select count(*) into v_rows from added;
+  if v_rows = 0 then return null; end if;
+  insert into public.rate_limits as r (key, window_start, count) values ('write:' || tg_table_name || ':' || v_user, now(), v_rows)
+  on conflict (key) do update set
+    count = case when r.window_start < now() - interval '1 day' then v_rows else r.count + v_rows end,
+    window_start = case when r.window_start < now() - interval '1 day' then now() else r.window_start end
+  returning r.count into v_count;
+  if v_count > tg_argv[0]::integer then raise exception 'too many rows today' using errcode = '23514'; end if;
+  return null;
+end $$;
+revoke execute on function public.cap_writes() from public, anon, authenticated;
+
+do $$
+declare r record;
+begin
+  for r in select * from (values ('plans', 60), ('plan_days', 600), ('session_exercises', 6000), ('workout_logs', 100), ('exercise_logs', 4000), ('weigh_ins', 60), ('friend_requests', 60), ('fist_bumps', 1000)) as t(tbl, per_day) loop
+    execute format('drop trigger if exists cap_writes on public.%I', r.tbl);
+    execute format('create trigger cap_writes after insert on public.%I referencing new table as added for each statement execute function public.cap_writes(%L)', r.tbl, r.per_day);
+  end loop;
+end $$;

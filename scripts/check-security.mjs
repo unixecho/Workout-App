@@ -72,6 +72,8 @@ await blocked("list everyone with a wildcard", mallory, `select * from search_pr
 await blocked("send a request in someone's name", mallory, `insert into friend_requests (requester_id, addressee_id) values ('${victim}', '${mallory}')`);
 await blocked("accept my own request", mallory, `insert into friend_requests (requester_id, addressee_id, status) values ('${mallory}', '${victim}', 'accepted')`);
 await blocked("guest adds friends", guest, `insert into friend_requests (requester_id, addressee_id) values ('${guest}', '${victim}')`, true);
+expect((await as(mallory, `insert into weigh_ins (user_id, weight_kg) values ('${mallory}', 70)`)) === 1, "a member can't log a weight");
+await blocked("fill the database", mallory, `insert into weigh_ins (user_id, weight_kg) select '${mallory}', 70 from generate_series(1, 61)`);
 await blocked("impossible age", mallory, `update profiles set age = -5`);
 await blocked("giant name", mallory, `update profiles set display_name = repeat('x', 50000)`);
 for (const { relname } of await rows(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'`)) if (!PUBLIC_READ.includes(relname)) await blocked(`visitor reads ${relname}`, null, `select * from ${relname}`);
