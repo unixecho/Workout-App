@@ -7,8 +7,11 @@ should read this first, then CLAUDE.md, then docs/FD.md.
 
 ## 2026-12-31 (latest) — A real phone app, and plans for every level
 
-**TL;DR**: same branch `claude/determined-noether-8r5ivx`, not merged, nothing
-live. Owner's goal now: the app on their own phone (docs/LAUNCH.md steps 1, 4).
+**TL;DR**: merged to `main` and live on Vercel (owner's ok, 2026-12-31).
+**Blocked: the live Supabase project does not answer** (every read fails after
+about 7 s of retries, probably paused for lack of use). The owner wakes it, then runs
+0018 → 0021; until then nobody can start and the apps have no data. Next: the
+app on the owner's phone (docs/LAUNCH.md step 4).
 
 - **Apps** carry their own screens and train offline (docs/TD.md, last section).
   They need `/api/app` on the live site, so merge and migrations come first.

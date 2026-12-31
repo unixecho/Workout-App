@@ -2,7 +2,8 @@
 
 ## Now (2026-12-31)
 
-- [ ] ✋ **Owner: docs/LAUNCH.md, top to bottom.** Step 1 closes real holes.
+- [ ] ✋ **Owner: wake the Supabase project, then run 0018 → 0021**
+      (docs/LAUNCH.md step 1). The live site has no data until then.
 - [ ] After step 1: walk through the live site signed in with Google: guest →
       Google keeps the history, and a friend's workout appears live
 - [ ] First install on a real iPhone and Android phone: sign-in return,

@@ -8,7 +8,10 @@ make. In order. ✋ = nothing works for real users until it is done.
 The order matters: the new code works with the old database, but the old code
 does not work with the new database.
 
-1. Merge the branch into `main` and wait for Vercel to show **Ready**.
+1. ~~Merge the branch into `main`~~ Done 2026-12-31, live on Vercel.
+   **Now wake the database:** it did not answer that day. Supabase → RepUp
+   project; if it says *paused*, press Restore and wait until it is green.
+   If it can't be restored, stop and ask: it needs a new project.
 2. Supabase → RepUp project (Frankfurt) → **SQL Editor**. Paste and run, one
    at a time, in this order: `supabase/migrations/0018_security_hardening.sql`,
    `0019_coach.sql`, `0020_nudge_scheduler.sql`, `0021_experience.sql`. Each
